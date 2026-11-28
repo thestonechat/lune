@@ -5,13 +5,11 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useLayoutEffect, useRef, useState } from "react";
 import { asSolanaAddress } from "@lune/core/types";
 import { useLookalikeCheck, useSaveContact } from "@/hooks/use-contacts";
-import { useHydrated } from "@/hooks/use-hydrated";
 import { isSolanaAddress } from "@/lib/lookalike";
 import { Field, fieldAria, inputClass } from "@/components/ui/field";
 import { Button } from "@/components/ui/button";
 import { ConfirmWithFaceId } from "@/components/approval/confirm-with-face-id";
 import { Notice } from "@/components/ui/notice";
-import { Skeleton } from "@/components/ui/skeleton";
 import { LookalikeVerdict } from "./lookalike-verdict";
 
 const clean = (v: string) => v.replace(/\s+/g, "");
@@ -135,13 +133,7 @@ function NewContactForm({ initialName, initialAddress, onSaved }: { initialName:
   );
 }
 
-/** Search params are URL data: read them only after hydration so the route stays in the prerendered shell. */
 export function NewContact() {
-  return useHydrated() ? <PrefilledNewContact /> : <Skeleton className="h-72 rounded-card" />;
-}
-
-/** Prefills from `?name=&address=` (dev switcher, extension handoff). Starts fresh after a save, even though the route stays alive. */
-function PrefilledNewContact() {
   const params = useSearchParams();
   const [round, setRound] = useState(0);
   const saved = useRef(false);

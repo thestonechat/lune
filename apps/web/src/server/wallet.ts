@@ -100,13 +100,14 @@ export async function tokenByMint(mint: string): Promise<TokenRow> {
 
 /**
  * The wallet's token for a name the user said: its own symbol, or the symbol of the mainnet token it stands for
- * ("SOL" finds tSOL on devnet).
+ * ("SOL" finds tSOL on devnet). "USD" is the wallet's dollar token.
  */
 export async function findToken(userId: string, symbol: string): Promise<TokenRow | null> {
   const [wallet, known] = await Promise.all([loadWallet(userId), db.select().from(tokens)]);
   const said = symbol.trim().toLowerCase();
   const named = (token: TokenRow) => token.symbol.toLowerCase() === said;
   const own = known.filter((token) => token.network === wallet.network);
+  if (said === "usd") return own.find((token) => token.isDefault) ?? null;
   return own.find(named) ?? own.find((token) => known.some((real) => real.mint === token.priceMint && named(real))) ?? null;
 }
 

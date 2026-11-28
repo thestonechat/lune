@@ -20,6 +20,7 @@ import { ReceiveScreen } from './screens/ReceiveScreen';
 import { SendScreen } from './screens/SendScreen';
 import { SettingsScreen } from './screens/SettingsScreen';
 import { SwapScreen } from './screens/SwapScreen';
+import { TokenScreen } from './screens/TokenScreen';
 import { UnlockScreen } from './screens/UnlockScreen';
 
 /** Dev-only scenario switcher; the dynamic import sits behind a compile-time constant so production drops it. */
@@ -48,7 +49,9 @@ function RouteView({ route }: { route: Route }) {
     case 'send':
       return <SendScreen />;
     case 'swap':
-      return <SwapScreen />;
+      return <SwapScreen pair={route.pair} />;
+    case 'token':
+      return <TokenScreen mint={route.id} />;
     case 'receive':
       return <ReceiveScreen />;
   }

@@ -2,11 +2,12 @@ import type { Approval, ApprovalStatus } from '@lune/core/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { send } from '@/lib/messaging';
 import { approvalKeys, serverDomains } from '@/lib/queries';
+import type { OwnerProof } from '@/lib/vault/vault';
 
 type Snapshot = [readonly unknown[], unknown][];
 
 /**
- * Approve (password + owner signature in the background) or reject one approval. The decision shows at once in every
+ * Approve (password / Touch ID + owner signature in the background) or reject one approval. The decision shows at once in every
  * cached approvals list and the detail view, rolls back if the background refuses, then everything it touches refetches.
  */
 export function useDecideApproval(approvalId: string) {
@@ -27,7 +28,7 @@ export function useDecideApproval(approvalId: string) {
   const onSettled = () => Promise.all(serverDomains.map((key) => client.invalidateQueries({ queryKey: key })));
 
   const approve = useMutation({
-    mutationFn: (password: string) => send({ type: 'approval.approve', approvalId, password }),
+    mutationFn: (proof: OwnerProof) => send({ type: 'approval.approve', approvalId, proof }),
     onMutate: () => decide('approved'),
     onError: rollback,
     onSuccess,

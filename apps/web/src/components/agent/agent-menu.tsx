@@ -11,12 +11,13 @@ import { ListGroup, ListRow } from "@/components/ui/list";
 import { press } from "@/components/ui/motion";
 import { Sheet } from "@/components/ui/sheet";
 
-function DailyLimitRow() {
+function DailyLimitRow({ onNavigate }: { onNavigate: () => void }) {
   const { data: allowance } = useAllowance();
   const perDay = allowance === undefined ? "…" : allowance ? `${toNumber(allowance.periodLimit, allowance.token)} ${allowance.token.symbol} a day` : "Not set";
   return (
     <ListRow
       href="/ask/allowance"
+      onClick={onNavigate}
       leading={
         <Avatar tone="accent">
           <Gauge className="size-[45%]" aria-hidden />
@@ -28,13 +29,14 @@ function DailyLimitRow() {
   );
 }
 
-function AutomationsRow() {
+function AutomationsRow({ onNavigate }: { onNavigate: () => void }) {
   const { data: rules } = useRules();
   const active = rules?.filter((r) => r.status === "active") ?? [];
   const next = active.filter((r) => r.nextRunAt).sort((a, b) => Date.parse(a.nextRunAt!) - Date.parse(b.nextRunAt!))[0];
   return (
     <ListRow
       href="/ask/automations"
+      onClick={onNavigate}
       leading={
         <Avatar tone="accent">
           <Repeat className="size-[45%]" aria-hidden />
@@ -63,8 +65,9 @@ export function AgentMenu() {
       <Sheet open={open} onClose={() => setOpen(false)} title="Your agent">
         <p className="-mt-2 mb-4 text-[15px] text-muted text-pretty">What Lune can do on its own.</p>
         <ListGroup className="mb-2">
-          <DailyLimitRow />
-          <AutomationsRow />
+          {/* Leaving for a sub-screen closes the sheet, so Back lands on the chat. */}
+          <DailyLimitRow onNavigate={() => setOpen(false)} />
+          <AutomationsRow onNavigate={() => setOpen(false)} />
         </ListGroup>
       </Sheet>
     </>

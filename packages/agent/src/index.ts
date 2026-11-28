@@ -16,6 +16,7 @@ import type { Widget } from "./widgets";
 
 export * from "./api";
 export { compactConversation } from "./compaction";
+export { getPriceHistory } from "./data/market";
 export * from "./events";
 export { type AgentDeps, defaultDeps, driveConversation } from "./loop";
 export { ensureConversation, ensureDemoUser, loadAudio, loadSummary } from "./store";

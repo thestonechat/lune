@@ -55,7 +55,7 @@ export function walletFor(conversationId: string): WalletProvider {
     quoteSwap: quoteSwapNamed,
     async swap(userId, request) {
       const { origin, idempotencyKey } = await acting(request.idempotencyKey);
-      return swapAsAgent(userId, { quoteId: request.quoteId, idempotencyKey }, origin);
+      return swapAsAgent(userId, { ...request, idempotencyKey }, origin);
     },
 
     listRules,

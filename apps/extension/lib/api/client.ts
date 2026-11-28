@@ -31,6 +31,10 @@ import type {
   Rule,
   SaveContactRequest,
   SaveContactResponse,
+  SuggestNameRequest,
+  SuggestNameResponse,
+  HistoryRange,
+  TokenHistory,
   WalletOverview,
 } from '@lune/core/contracts';
 import type { SendRequest, SwapQuote, SwapQuoteRequest, SwapRequest, SwapToken } from '@lune/ui/wallet';
@@ -49,11 +53,15 @@ export interface LuneApi {
   checkAddress(request: LookalikeCheckRequest): Promise<LookalikeCheck>;
   saveContact(request: SaveContactRequest): Promise<SaveContactResponse>;
   removeContactAddress(addressId: string): Promise<Approval>;
+  /** Page text around a selected address → a name to prefill (null when the page does not say). */
+  suggestContactName(request: SuggestNameRequest): Promise<SuggestNameResponse>;
   // send / swap: each returns the approval the owner signs (payment / swap, simulated)
   createSend(request: SendRequest): Promise<Approval>;
   listSwapTokens(): Promise<SwapToken[]>;
   quoteSwap(request: SwapQuoteRequest): Promise<SwapQuote>;
   createSwap(request: SwapRequest): Promise<Approval>;
+  // market: a wallet token's price over time (its mainnet twin's), for the token screen
+  getTokenHistory(mint: string, range: HistoryRange): Promise<TokenHistory>;
   // approvals (owner signing = prepare → vault.signMessage → submit)
   listApprovals(status?: ApprovalStatus): Promise<Approval[]>;
   getApproval(id: string): Promise<Approval>;

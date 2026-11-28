@@ -1,26 +1,32 @@
 /**
  * Making a swap: quotes, and who may carry one out.
  *
+ * The owner's own swap is quote → review → sign: the quote comes back to us as a signed id, which only code ever
+ * carries. The agent's swap has no quote step and no id: it names two tokens and an amount, and the trade is priced
+ * and carried out in one call (a model cannot be trusted to copy a long id back).
+ *
  *   the owner, with the Swap button     → an approval they sign; the AI's allowance plays no part
- *   the AI buys with the dollar token   → the AI key signs, inside its on-chain allowance; over it, the owner is asked
- *                                         (a rule on the schedule is refused instead: nobody is there to ask)
- *   the AI sells any other token        → the owner is always asked. The AI key can spend the dollar token and
- *                                         nothing else: its cap is in dollars, and a second cap per token would let
- *                                         it move more than "your daily limit".
+ *   the AI sells the dollar token       → the AI key signs, inside its on-chain allowance; over it, the owner is asked
+ *   (a buy)                               (a rule on the schedule is refused instead: nobody is there to ask)
+ *   the AI sells a token its role names → the AI key signs, whatever the amount, and nothing comes out of the
+ *   (swaps.ts: SOL, BTC, ETH)             allowance. On-chain the role lets that token go to the bank and nowhere
+ *                                         else: the worst a stolen key can do with it is hand it to the bank.
+ *   the AI sells any other token        → the owner is asked, a rule's sale too. The AI key cannot move it at all.
  */
 import { createHmac, timingSafeEqual } from "node:crypto";
-import type { ActionOutcome } from "@lune/agent";
+import type { ActionOutcome, SwapOrder } from "@lune/agent";
 import { parseUnits, type Approval, type BalanceChange, type SwapQuote, type SwapQuoteRequest, type SwapRequest, type SwapToken, type Warning } from "@lune/core/contracts";
-import { ensureTokenAccount, getBalance, simulateSwap, swapTokens } from "@lune/core/solana";
+import { canSell, ensureTokenAccount, getBalance, simulateSwap, swapTokens } from "@lune/core/solana";
+import { asSolanaAddress } from "@lune/core/types";
 import { db, tokens } from "@lune/db";
 import { inArray } from "drizzle-orm";
 import { z } from "zod";
 import { findApprovalRequest, requestApprovalOnce, type ApprovalRequest } from "./approvals";
 import { ApiFailure, fromNow } from "./http";
-import { findSent, preview, refused, sendWithAiKey, spendingRoom, toOutcome, warn, type Origin } from "./payments";
+import { findSent, preview, refused, sendWithAiKey, spendingRoom, toOutcome, warn, type Origin, type TransactionRow } from "./payments";
 import { ownerSurface, type SessionContext } from "./session";
-import { feeBps, honoured, money, quoteTrade, show, toSwap, tradable, type Trade } from "./swaps";
-import { bankAddress, chain, findToken, loadWallet, readHoldings, toToken, type WalletRow } from "./wallet";
+import { feeBps, honoured, money, quoteBuy, quoteTrade, show, toSwap, tradable, worthOf, type Trade } from "./swaps";
+import { aiSigner, bankAddress, chain, findToken, loadWallet, readHoldings, toToken, type TokenRow, type WalletRow } from "./wallet";
 
 const QUOTE_TTL_SECONDS = 60;
 const HIGH_IMPACT_PCT = 1;
@@ -102,12 +108,33 @@ export async function quoteSwap(userId: string, { inputMint, outputMint, amount 
   return toQuote(wallet, await quoteTrade(sell, buy, BigInt(amount)));
 }
 
-/** The agent's quote: tokens as the user named them, a decimal amount of the one being sold. */
-export async function quoteSwapNamed(userId: string, request: { sell: string; buy: string; sellAmount: string }): Promise<SwapQuote> {
-  const [wallet, sell, buy] = await Promise.all([loadWallet(userId), findToken(userId, request.sell), findToken(userId, request.buy)]);
-  if (!sell || !buy) throw new ApiFailure("invalid_request", `The wallet does not know a token called "${sell ? request.buy : request.sell}".`);
-  return toQuote(wallet, await quoteTrade(sell, buy, parseUnits(request.sellAmount, sell.decimals)));
+// ── The agent's swaps: by name and amount ────────────────────────────────────
+
+/** The two tokens of a swap the agent was asked for, by the names the user gave them. */
+async function tokensOf(userId: string, order: SwapOrder): Promise<[TokenRow, TokenRow]> {
+  const [sell, buy] = await Promise.all([findToken(userId, order.sell), findToken(userId, order.buy)]);
+  if (!sell || !buy) throw new ApiFailure("invalid_request", `The wallet does not know a token called "${sell ? order.buy : order.sell}".`);
+  return [sell, buy];
 }
+
+/** A decimal amount in a token's base units. Digits finer than the token has are dropped: a model may well send some. */
+const unitsOf = (token: TokenRow, amount: string): bigint => parseUnits(amount.replace(new RegExp(`(\\.\\d{${token.decimals}})\\d+$`), "$1"), token.decimals);
+
+/** That swap priced now. Its amount is of the token sold, of the token bought, or a worth in US dollars of the token sold. */
+async function priceOrder(sell: TokenRow, buy: TokenRow, { amount, amountIn }: SwapOrder): Promise<Trade> {
+  if (amountIn === "buy") return quoteBuy(sell, buy, unitsOf(buy, amount));
+  return quoteTrade(sell, buy, amountIn === "usd" ? await worthOf(sell, Number(amount)) : unitsOf(sell, amount));
+}
+
+/** The agent's quote, for "how much would I get": nothing is traded, and its swap does not need one first. */
+export async function quoteSwapNamed(userId: string, order: SwapOrder): Promise<SwapQuote> {
+  const [wallet, [sell, buy]] = await Promise.all([loadWallet(userId), tokensOf(userId, order)]);
+  return toQuote(wallet, await priceOrder(sell, buy, order));
+}
+
+/** A swap the AI key sent, as the chat's receipt. The amounts are the ones on our record of the transaction: what was traded. */
+const toReceipt = (row: TransactionRow, sell: TokenRow, buy: TokenRow): ActionOutcome =>
+  toOutcome(row, money(sell, row.amount ?? 0n), null, { bought: money(buy, row.boughtAmount ?? 0n), fee: money(sell, row.feeAmount ?? 0n) });
 
 async function readQuote(quoteId: string) {
   const quoted = parseQuote(quoteId);
@@ -153,34 +180,44 @@ export async function requestSwap(session: SessionContext, { quoteId }: SwapRequ
   return fileSwap(wallet, trade, { reason: null, requestedVia }, []);
 }
 
-/** The agent's `swap` tool: carries out a quote the user agreed to, as far as the AI may. */
-export async function swapAsAgent(userId: string, request: { quoteId: string; idempotencyKey: string }, origin: Origin): Promise<ActionOutcome> {
-  const quote = await readQuote(request.quoteId);
-  const [earlier, filed] = await Promise.all([findSent(userId, request.idempotencyKey), findApprovalRequest(userId, request.idempotencyKey)]);
-  if (earlier) return toOutcome(earlier, money(quote.sell, quote.sold), null);
+/** The agent's `swap` tool: prices the swap the user asked for and carries it out in the same call, as far as the AI may. */
+export async function swapAsAgent(userId: string, { idempotencyKey, ...order }: SwapOrder & { idempotencyKey: string }, origin: Origin): Promise<ActionOutcome> {
+  const [[sell, buy], earlier, filed] = await Promise.all([tokensOf(userId, order), findSent(userId, idempotencyKey), findApprovalRequest(userId, idempotencyKey)]);
+  if (earlier) return toReceipt(earlier, sell, buy);
   if (filed) return { kind: "approval_required", approval: filed };
-  return settleTrade(userId, await tradeOf(quote), request.idempotencyKey, origin);
+  return settleTrade(userId, await priceOrder(sell, buy, order), idempotencyKey, origin);
 }
 
-/** Carries out a trade priced by `quoteTrade` on the AI's behalf: with the AI key where it may, otherwise by asking the owner. */
+/** Whether the AI key may sell a token without the owner: its role, as the chain has it, lets that token go to the bank. */
+async function sellsAlone(wallet: WalletRow, token: TokenRow): Promise<boolean> {
+  const ai = await aiSigner(wallet.id);
+  return canSell(chain(), wallet.accountAddress, asSolanaAddress(ai.publicKey), token.mint);
+}
+
+/** Carries out a trade priced by `quoteTrade` on the AI's behalf: with the AI key where the chain lets it, otherwise by asking the owner. */
 export async function settleTrade(userId: string, trade: Trade, idempotencyKey: string, origin: Origin): Promise<ActionOutcome> {
   const wallet = await loadWallet(userId);
   const sold = money(trade.sell, trade.sold);
-  const buying = trade.sell.isDefault;
-  const [held, room] = await Promise.all([getBalance(chain(), wallet.vaultAddress, trade.sell.mint), buying ? spendingRoom(wallet, trade.sell) : null]);
+  // Selling the dollar token is spending, which the allowance counts. Any other token the AI key sells freely or cannot move.
+  const spending = trade.sell.isDefault;
+  const [held, room, alone] = await Promise.all([
+    getBalance(chain(), wallet.vaultAddress, trade.sell.mint),
+    spending ? spendingRoom(wallet, trade.sell) : null,
+    spending ? false : sellsAlone(wallet, trade.sell),
+  ]);
   if (trade.sold > held) return refused("other", `The wallet holds ${show(trade.sell, held)}, less than this trade.`, sold, null);
 
-  if (buying && room !== null && trade.sold <= room.remaining) {
+  if (spending ? room !== null && trade.sold <= room.remaining : alone) {
     await ensureTokenAccount(chain(), wallet.vaultAddress, trade.buy.mint);
     const swap = toSwap(trade);
     const record = { kind: "swap", direction: "outgoing", signer: "ai_agent", tokenId: trade.sell.id, amount: trade.sold, counterpartyAddress: bankAddress(), boughtTokenId: trade.buy.id, boughtAmount: trade.bought, feeAmount: trade.fee } as const;
     const attempt = { mint: trade.sell.mint, to: bankAddress(), injectionSuspected: false };
     const row = await sendWithAiKey(wallet, { idempotencyKey, agentRunId: origin.agentRunId }, record, attempt, (aiKey) => swapTokens(chain(), { ...swap, account: wallet.accountAddress, aiKey }));
-    return toOutcome(row, sold, null);
+    return toReceipt(row, trade.sell, trade.buy);
   }
 
-  if (!buying) {
-    const approval = await fileSwap(wallet, trade, { reason: "selling takes your signature", requestedVia: origin.unattended ? "system" : "chat", agentRunId: origin.agentRunId, requestKey: idempotencyKey }, []);
+  if (!spending) {
+    const approval = await fileSwap(wallet, trade, { reason: `selling ${trade.sell.symbol} takes your signature`, requestedVia: origin.unattended ? "system" : "chat", agentRunId: origin.agentRunId, requestKey: idempotencyKey }, []);
     return { kind: "approval_required", approval };
   }
   const over = room ? `Over what the AI may still spend today (${show(trade.sell, room.remaining)}).` : "The AI has no spending allowance yet.";

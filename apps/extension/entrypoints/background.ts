@@ -1,6 +1,6 @@
 import { browser } from 'wxt/browser';
 import { setAuth, writeToken } from '@/lib/api/auth';
-import { assertAllowed, handle, stageAskContext, trustOf } from '@/lib/background/handlers';
+import { handle, stageAskContext } from '@/lib/background/handlers';
 import { backgroundAuth } from '@/lib/background/session';
 import { warmCache } from '@/lib/background/warm';
 import { clearCache } from '@/lib/query-cache';
@@ -92,15 +92,6 @@ export default defineBackground(() => {
     if (!parsed.success) {
       sendResponse({ ok: false, error: 'Invalid request', code: 'invalid' });
       return;
-    }
-    // sidePanel.open() only works synchronously within the user gesture that sent this message.
-    if (parsed.data.type === 'agent.askAbout' && sender.tab?.id !== undefined) {
-      try {
-        assertAllowed(parsed.data, trustOf(sender));
-        browser.sidePanel.open({ tabId: sender.tab.id }).catch(warn);
-      } catch {
-        // handle() below reports the error.
-      }
     }
     handle(parsed.data, sender).then(
       (data) => {

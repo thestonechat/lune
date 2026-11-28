@@ -3,8 +3,8 @@
  * It exists so the agent's wallet tools and their widgets can be built and tested without a funded wallet.
  * Balances and contacts are fixed; "transactions" get a random, non-existent signature. Its tokens and swaps look
  * like the real wallet's on devnet: a test dollar and tSOL at the live mainnet SOL price, quotes with Lune's fee.
- * Its `pay` follows the real policy (see `pay` below) so the agent's behaviour around approvals and refusals can be
- * tested.
+ * Its `pay` and `swap` follow the real policy (see below) so the agent's behaviour around approvals and refusals can
+ * be tested.
  */
 import {
   type Allowance,
@@ -21,18 +21,17 @@ import {
   type Warning,
 } from "@lune/core/contracts";
 import { asSolanaAddress, asSolanaSignature } from "@lune/core/types";
-import { z } from "zod";
 import { getTokenInfo } from "../data/market";
-import type { ActionOutcome, TxResult, WalletContact, WalletProvider } from "./provider";
+import type { ActionOutcome, SwapOrder, TxResult, WalletContact, WalletProvider } from "./provider";
 
 const TUSD: Token = { mint: asSolanaAddress("2VCr972NnAEqVufkwgsN2vRun5pQSLyzAbuh8y7nt8qo"), symbol: "tUSD", name: "Lune test dollar", decimals: 6 };
 const TSOL: Token = { mint: asSolanaAddress("6wi88YTvnmDLZCg9xdk5DSsrPKQ4cVPyG7mFxbizSNkZ"), symbol: "tSOL", name: "Lune test SOL", decimals: 9 };
 const TOKENS = [TUSD, TSOL];
 
-/** A token by its symbol, or by the symbol of the mainnet token it stands for ("SOL" finds tSOL), like the real wallet. */
+/** A token by its symbol, or by the symbol of the mainnet token it stands for ("SOL" finds tSOL, "USD" the dollar token), like the real wallet. */
 function tokenNamed(symbol: string): Token | null {
   const said = symbol.trim().toLowerCase();
-  return TOKENS.find((token) => token.symbol.toLowerCase() === said) ?? (said === "sol" ? TSOL : null);
+  return TOKENS.find((token) => token.symbol.toLowerCase() === said) ?? (said === "sol" ? TSOL : said === "usd" ? TUSD : null);
 }
 
 /** Lune's swap fee, as the real wallet charges it: 0.1% of what is sold, taken in that token. */
@@ -128,8 +127,34 @@ function allowance(): Allowance {
 
 const warning = (code: Warning["code"], severity: Warning["severity"], message: string): Warning => ({ code, severity, message });
 
-/** A swap quote travels inside its id, because the mock keeps no state between calls. */
-const quotePayloadSchema = z.object({ sell: z.string(), buy: z.string(), sellAmount: z.string(), buyAmount: z.string(), expiresAt: z.string() });
+/**
+ * A swap at the mock's market: tUSD and tSOL at the live SOL price. `sell` is everything that leaves the wallet,
+ * Lune's fee included; an amount of the token bought is what arrives, to the unit.
+ */
+async function priceSwap({ sell, buy, amount, amountIn }: SwapOrder): Promise<{ sell: Money; buy: Money; fee: Money }> {
+  const [sellToken, buyToken] = [tokenNamed(sell), tokenNamed(buy)];
+  if (!sellToken || !buyToken || sellToken === buyToken) throw new Error("The demo wallet can only swap between tUSD and tSOL.");
+  const sol = await getTokenInfo("SOL");
+  const usd = (token: Token): number => (token === TUSD ? 1 : sol.priceUsd);
+  const rate = usd(sellToken) / usd(buyToken);
+  const units = (token: Token, value: number): bigint => parseUnits(value.toFixed(token.decimals), token.decimals);
+  const selling = amountIn === "sell" ? Number(amount) : amountIn === "usd" ? Number(amount) / usd(sellToken) : Number(amount) / rate / (1 - FEE_BPS / 10_000);
+  const sold = units(sellToken, selling);
+  const traded = Number(formatUnits(sold - feeOf(sold), sellToken.decimals));
+  const bought = amountIn === "buy" ? units(buyToken, Number(amount)) : units(buyToken, traded * rate);
+  return { sell: { token: sellToken, amount: sold.toString() }, buy: { token: buyToken, amount: bought.toString() }, fee: { token: sellToken, amount: feeOf(sold).toString() } };
+}
+
+const swapSimulation = (sell: Money, buy: Money, fee: Money, warnings: Warning[]): Simulation => ({
+  ok: true,
+  changes: [
+    { token: sell.token, delta: `-${sell.amount}` },
+    { token: buy.token, delta: buy.amount },
+  ],
+  warnings,
+  error: null,
+  fees: { network: "sponsored", lune: fee },
+});
 
 export const mockWallet: WalletProvider = {
   async getOverview() {
@@ -229,70 +254,32 @@ export const mockWallet: WalletProvider = {
     return { kind: "approval_required", approval: mockApproval({ kind: "payment", to, amount, memo }, reason, simulation) };
   },
 
-  async quoteSwap(_userId, { sell, buy, sellAmount }): Promise<SwapQuote> {
-    const sellToken = tokenNamed(sell);
-    const buyToken = tokenNamed(buy);
-    if (!sellToken || !buyToken || sellToken === buyToken) throw new Error("The demo wallet can only swap between tUSD and tSOL.");
-    const sol = await getTokenInfo("SOL");
-    const sold = parseUnits(sellAmount, sellToken.decimals);
-    const fee: Money = { token: sellToken, amount: feeOf(sold).toString() };
-    // The fee comes off what is sold; the rest is traded at the market price.
-    const tradedUnits = Number(formatUnits(sold - feeOf(sold), sellToken.decimals));
-    const boughtUnits = sellToken === TUSD ? tradedUnits / sol.priceUsd : tradedUnits * sol.priceUsd;
-    const bought = parseUnits(boughtUnits.toFixed(buyToken.decimals), buyToken.decimals);
-    const held = sellToken === TUSD ? BALANCE : SOL_HELD;
-    const expiresAt = new Date(Date.now() + 60_000).toISOString();
-    const payload: z.infer<typeof quotePayloadSchema> = {
-      sell: sellToken.symbol,
-      buy: buyToken.symbol,
-      sellAmount: sold.toString(),
-      buyAmount: bought.toString(),
-      expiresAt,
-    };
-    const received: Money = { token: buyToken, amount: bought.toString() };
+  async quoteSwap(_userId, order): Promise<SwapQuote> {
+    const { sell, buy, fee } = await priceSwap(order);
+    const [sold, held] = [BigInt(sell.amount), sell.token === TUSD ? BALANCE : SOL_HELD];
     return {
-      quoteId: Buffer.from(JSON.stringify(payload)).toString("base64url"),
-      sell: { token: sellToken, amount: sold.toString() },
-      buy: received,
-      minReceived: received,
+      quoteId: crypto.randomUUID(),
+      sell,
+      buy,
+      minReceived: buy,
       fee,
       feeBps: FEE_BPS,
       priceImpactPct: 0.01,
       route: ROUTE,
       simulation: {
+        ...swapSimulation(sell, buy, fee, sold <= held ? [] : [warning("would_fail", "danger", `You only hold ${formatUnits(held, sell.token.decimals)} ${sell.token.symbol}.`)]),
         ok: sold <= held,
-        changes: [
-          { token: sellToken, delta: (-sold).toString() },
-          { token: buyToken, delta: bought.toString() },
-        ],
-        warnings: sold <= held ? [] : [warning("would_fail", "danger", `You only hold ${formatUnits(held, sellToken.decimals)} ${sellToken.symbol}.`)],
         error: sold <= held ? null : "insufficient funds",
-        fees: { network: "sponsored", lune: fee },
       },
-      expiresAt,
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
     };
   },
 
-  async swap(_userId, { quoteId }): Promise<ActionOutcome> {
-    const decoded: unknown = JSON.parse(Buffer.from(quoteId, "base64url").toString());
-    const quote = quotePayloadSchema.parse(decoded);
-    if (Date.parse(quote.expiresAt) < Date.now()) throw new Error("This quote expired. Get a new one with quote_swap.");
-    const sellToken = TOKENS.find((token) => token.symbol === quote.sell) ?? TUSD;
-    const buyToken = TOKENS.find((token) => token.symbol === quote.buy) ?? TSOL;
-    const sell: Money = { token: sellToken, amount: quote.sellAmount };
-    const buy: Money = { token: buyToken, amount: quote.buyAmount };
-    const fee: Money = { token: sellToken, amount: feeOf(BigInt(quote.sellAmount)).toString() };
-    if (sellToken === TUSD && BigInt(quote.sellAmount) <= REMAINING_TODAY) return { kind: "executed", tx: mockTx(sell, null) };
-    const simulation: Simulation = {
-      ok: true,
-      changes: [
-        { token: sellToken, delta: `-${quote.sellAmount}` },
-        { token: buyToken, delta: quote.buyAmount },
-      ],
-      warnings: [warning("exceeds_allowance", "warning", "Over what the AI may spend on its own.")],
-      error: null,
-      fees: { network: "sponsored", lune: fee },
-    };
+  /** The real policy: a buy inside today's cap and a sale of tSOL are the AI key's to make; a buy over the cap is the owner's. */
+  async swap(_userId, order): Promise<ActionOutcome> {
+    const { sell, buy, fee } = await priceSwap(order);
+    if (sell.token !== TUSD || BigInt(sell.amount) <= REMAINING_TODAY) return { kind: "executed", tx: { ...mockTx(sell, null), bought: buy, fee } };
+    const simulation = swapSimulation(sell, buy, fee, [warning("exceeds_allowance", "warning", "Over what the AI may spend on its own.")]);
     return {
       kind: "approval_required",
       approval: mockApproval({ kind: "swap", sell, buy, fee, priceImpactPct: 0.01, route: ROUTE }, "over the daily allowance", simulation),

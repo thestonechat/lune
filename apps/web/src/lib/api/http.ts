@@ -2,7 +2,7 @@
  * The real `ApiClient`: same-origin fetch to the routes in src/app/api/** (shapes from `@lune/core/contracts`).
  * Sends the bearer session from lib/session.ts; failures become `ApiError` with the server's code.
  */
-import { apiErrorSchema } from "@lune/core/contracts";
+import { apiErrorSchema, timezoneHeader } from "@lune/core/contracts";
 import { authHeaders, sessionToken } from "../session";
 import type { JoinPasskeyOptions } from "@lune/core/contracts";
 import type { ApiClient, PasskeyRequestOptions } from "./client";
@@ -17,7 +17,7 @@ async function request<T>(method: "GET" | "POST" | "PUT" | "DELETE", path: strin
   try {
     response = await fetch(`/api${path}`, {
       method,
-      headers: { ...authHeaders(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+      headers: { ...authHeaders(), ...timezoneHeader(), ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
@@ -64,6 +64,7 @@ export const httpApi: ApiClient = {
   listSwapTokens: () => get("/swap/tokens"),
   quoteSwap: (input) => post("/swap/quote", input),
   createSwap: (input) => post("/swap", input),
+  getTokenHistory: (mint, range) => get(`/market/${q(mint)}/history?range=${range}`),
 
   listApprovals: (status) => get(`/approvals${status ? `?status=${status}` : ""}`),
   getApproval: (id) => get(`/approvals/${q(id)}`),

@@ -1,5 +1,7 @@
 import { expect, test } from "bun:test";
-import { chooseCut, toWire, type TranscriptMessage } from "./transcript";
+import { tools } from "./tools";
+import { prepareCall } from "./tools/registry";
+import { chooseCut, toolsFor, toWire, type TranscriptMessage } from "./transcript";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
 const stored = (id: number) => ({ id, runId: RUN });
@@ -50,4 +52,22 @@ test("the model gets the whole live transcript, with tool output of earlier runs
   expect(wire.length).toBe(1 + 124);
   expect(wire[3]).toMatchObject({ role: "tool" });
   expect(wire[3]?.content?.length).toBeLessThan(1_700);
+});
+
+test("a run a rule drives (the daily brief) only reads: no acting tool is offered, and none can be called", () => {
+  const BRIEF = "22222222-2222-4222-8222-222222222222";
+  const cue: TranscriptMessage = { id: 5, runId: BRIEF, role: "user", content: "Write the brief.", rule: "Morning brief · every day at 8:00" };
+  const transcript = [...exchange(1), cue];
+  const acting = tools.filter((tool) => tool.kind === "act").map((tool) => tool.name);
+  expect(acting.sort()).toEqual(["create_rule", "pause_rule", "pay", "swap"]);
+
+  const offered = toolsFor(transcript, BRIEF, tools);
+  expect(offered.map((tool) => tool.name)).toEqual(tools.filter((tool) => !acting.includes(tool.name)).map((tool) => tool.name));
+  expect(offered.map((tool) => tool.name)).toEqual(expect.arrayContaining(["get_news", "web_search", "get_portfolio", "get_history", "send_widget"]));
+  for (const name of acting) {
+    const call = prepareCall(offered, { id: "c", type: "function", function: { name, arguments: "{}" } });
+    expect(call).toMatchObject({ ok: false, error: expect.stringContaining(`Unknown tool "${name}"`) });
+  }
+  // The user's own run, before or after it in the same conversation, has every tool.
+  expect(toolsFor(transcript, RUN, tools)).toBe(tools);
 });

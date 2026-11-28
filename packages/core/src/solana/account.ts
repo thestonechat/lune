@@ -8,9 +8,11 @@
  *                the client; see owner.ts.
  *   AI key     — a server-held ed25519 key whose role is limited to:
  *       Program(SPL Token)                              may only call the token program
- *       TokenRecurringLimit(mint, perPeriod, window)    total spend per period, per token
- *     The Swig program enforces the cap: the most the AI key can ever move is the allowance, whoever holds it.
- *     WHO it may pay (saved contacts only) is the server's rule, not the chain's.
+ *       TokenRecurringLimit(mint, perPeriod, window)    the dollar token: total spend per period, to anyone
+ *       TokenDestinationLimit(mint, bank's account)     a token it may sell: into the bank's account, nowhere else
+ *     The Swig program enforces both, whoever holds the key: the most it can ever pay out is the allowance, and
+ *     the only place it can send another token is the bank — the other side of every swap. A token the role does
+ *     not name it cannot move at all. WHO it may pay (saved contacts only) is the server's rule, not the chain's.
  */
 import { createAssociatedTokenAccountIdempotentInstruction, createTransferInstruction, getAssociatedTokenAddressSync, TOKEN_PROGRAM_ID } from "@solana/spl-token";
 import { PublicKey, type Keypair, type TransactionInstruction } from "@solana/web3.js";
@@ -52,12 +54,15 @@ export type SmartAccount = { account: SolanaAddress; vault: SolanaAddress };
 export type LoadedAccount = { swig: Swig; vault: PublicKey };
 export type Transfer = { mint: SolanaAddress; to: SolanaAddress; amount: bigint };
 /**
- * A trade against the bank (the fee payer), both sides in one transaction: the vault pays `sold` of one token — `fee`
- * of it to the treasury, the rest to the bank — and the bank pays `bought` of the other token into the vault.
+ * A trade against the bank (the fee payer), both sides in one transaction: the vault pays `sold` of one token to the
+ * bank; the bank pays `bought` of the other token into the vault and passes `fee` of what it is paid on to the treasury.
  */
 export type Swap = { sellMint: SolanaAddress; sold: bigint; buyMint: SolanaAddress; bought: bigint; fee: bigint; treasury: SolanaAddress };
-/** `setup` runs outside the smart account, signed by the fee payer; `inner` is what the smart account has to authorize. */
-export type VaultInstructions = { setup: TransactionInstruction[]; inner: TransactionInstruction[] };
+/**
+ * `inner` is what the smart account has to authorize: its one instruction. `setup` runs before that instruction and
+ * `after` after it, both outside the smart account and signed by the fee payer.
+ */
+export type VaultInstructions = { setup: TransactionInstruction[]; inner: TransactionInstruction[]; after: TransactionInstruction[] };
 
 export const toSlots = (seconds: number) => BigInt(Math.round((seconds * 1000) / SLOT_MS));
 export const tokenAccountOf = (mint: PublicKey, holder: PublicKey) => getAssociatedTokenAddressSync(mint, holder, true);
@@ -117,25 +122,47 @@ export async function getSigners(ctx: ChainContext, account: SolanaAddress): Pro
 export type SpendLimit = { mint: PublicKey; recurringAmount: bigint; window: bigint };
 type SpendLimitState = SpendLimit & { currentAmount: bigint; lastReset: bigint };
 
-/** The AI role's spend limits, one per token, as stored on-chain. */
-export function readLimits(role: Role): SpendLimitState[] {
+/** A role's actions as stored on-chain. (The SDK's own lookups go wrong once a non-token action comes first.) */
+function actionsOf(role: Role) {
   const raw = role.actions.bytes();
-  const limits: SpendLimitState[] = [];
+  const actions: ReturnType<typeof decodeActionPayload>[] = [];
   let cursor = 0;
   for (let index = 0; index < role.actions.count; index++) {
     const header = getActionHeaderDecoder().decode(raw.slice(cursor, cursor + ACTION_HEADER_LENGTH));
-    const action = decodeActionPayload(header.permission, raw.slice(cursor + ACTION_HEADER_LENGTH, header.boundary));
+    actions.push(decodeActionPayload(header.permission, raw.slice(cursor + ACTION_HEADER_LENGTH, header.boundary)));
     cursor = header.boundary;
-    if (action.permission === Permission.TokenRecurringLimit) limits.push({ ...action.data, mint: new PublicKey(action.data.mint) });
   }
-  return limits;
+  return actions;
 }
 
-/** The AI role's actions: token program only, and a total cap per token. */
-export function aiRoleActions(limits: SpendLimit[]): Actions {
+/** The AI role's spend limits, one per token, as stored on-chain. */
+export function readLimits(role: Role): SpendLimitState[] {
+  return actionsOf(role).flatMap((action) => (action.permission === Permission.TokenRecurringLimit ? [{ ...action.data, mint: new PublicKey(action.data.mint) }] : []));
+}
+
+/** No cap on how much: a destination limit is there for where, not for how much. */
+const ANY_AMOUNT = 2n ** 64n - 1n;
+
+/**
+ * The AI role's actions: the token program only, a total cap per token it may spend (`limits`), and the tokens it
+ * may sell (`sells`): those it can hand to the bank and to nobody else. A token with a cap is spent, never sold: tied
+ * to the bank as well, it could pay nobody else.
+ */
+export function aiRoleActions(limits: SpendLimit[], sells: PublicKey[], bank: PublicKey): Actions {
   const actions = Actions.set().programLimit({ programId: TOKEN_PROGRAM_ID });
   for (const { mint, recurringAmount, window } of limits) actions.tokenRecurringLimit({ mint, recurringAmount, window });
+  for (const mint of sells) {
+    if (!limits.some((limit) => limit.mint.equals(mint))) actions.tokenDestinationLimit({ mint, amount: ANY_AMOUNT, destination: tokenAccountOf(mint, bank) });
+  }
   return actions.get();
+}
+
+/** Whether the AI key may sell a token on its own: its role lets it hand that token to the bank. Read from the chain. */
+export async function canSell(ctx: ChainContext, account: SolanaAddress, aiKey: SolanaAddress, mint: SolanaAddress): Promise<boolean> {
+  const { swig } = await loadAccount(ctx, account);
+  const role = swig.findRolesByEd25519SignerPk(new PublicKey(aiKey))[0];
+  const bank = tokenAccountOf(new PublicKey(mint), ctx.feePayer.publicKey);
+  return role !== undefined && actionsOf(role).some((action) => action.permission === Permission.TokenDestinationLimit && bank.equals(new PublicKey(action.data.destination)));
 }
 
 export type Allowance = {
@@ -177,24 +204,25 @@ export function transferInstructions(ctx: ChainContext, vault: PublicKey, { mint
   return {
     setup: [createAssociatedTokenAccountIdempotentInstruction(ctx.feePayer.publicKey, destination, recipient, mintKey)],
     inner: [createTransferInstruction(tokenAccountOf(mintKey, vault), destination, vault, amount)],
+    after: [],
   };
 }
 
 /**
- * A swap: the bank's payment is an ordinary transfer signed by the fee payer (`setup`); the vault's payment and the
- * fee are what the smart account authorizes (`inner`). Every token account involved must exist — the vault's for the
- * bought token is the one that may not yet (`ensureTokenAccount`).
+ * A swap: what the bank pays are ordinary transfers signed by the fee payer — the bought token to the vault (`setup`)
+ * and, once it has been paid, the fee to the treasury (`after`: the bank need hold none of what is sold). The vault's
+ * one payment, all of it to the bank, is what the smart account authorizes (`inner`), so the AI key can make it with a
+ * role that lets the token go to the bank only. Every token account involved must exist — the vault's for the bought
+ * token is the one that may not yet (`ensureTokenAccount`).
  */
 export function swapInstructions(ctx: ChainContext, vault: PublicKey, { sellMint, sold, buyMint, bought, fee, treasury }: Swap): VaultInstructions {
   const bank = ctx.feePayer.publicKey;
   const [sell, buy] = [new PublicKey(sellMint), new PublicKey(buyMint)];
-  const paidFrom = tokenAccountOf(sell, vault);
+  const paidTo = tokenAccountOf(sell, bank);
   return {
     setup: [createTransferInstruction(tokenAccountOf(buy, bank), tokenAccountOf(buy, vault), bank, bought)],
-    inner: [
-      createTransferInstruction(paidFrom, tokenAccountOf(sell, bank), vault, sold - fee),
-      ...(fee > 0n ? [createTransferInstruction(paidFrom, tokenAccountOf(sell, new PublicKey(treasury)), vault, fee)] : []),
-    ],
+    inner: [createTransferInstruction(tokenAccountOf(sell, vault), paidTo, vault, sold)],
+    after: fee > 0n ? [createTransferInstruction(paidTo, tokenAccountOf(sell, new PublicKey(treasury)), bank, fee)] : [],
   };
 }
 
@@ -202,9 +230,9 @@ type Build = (vault: PublicKey) => VaultInstructions;
 
 async function authorizedBy(ctx: ChainContext, account: SolanaAddress, signer: SolanaAddress, build: Build) {
   const { swig, vault } = await loadAccount(ctx, account);
-  const { setup, inner } = build(vault);
+  const { setup, inner, after } = build(vault);
   const authorized = await getSignInstructions(swig, findRole(swig, signer).id, inner, false, { payer: ctx.feePayer.publicKey });
-  return { tx: await buildTransaction(ctx, [...setup, ...authorized]), vault: toAddress(vault) };
+  return { tx: await buildTransaction(ctx, [...setup, ...authorized, ...after]), vault: toAddress(vault) };
 }
 
 async function simulateAs(ctx: ChainContext, account: SolanaAddress, signer: SolanaAddress, build: Build): Promise<SimulationResult> {
@@ -239,6 +267,6 @@ async function sendAsAi(ctx: ChainContext, { account, aiKey, skipPreflight }: As
 export const transferToken = (ctx: ChainContext, { account, aiKey, skipPreflight, ...transfer }: Transfer & AsAi) =>
   sendAsAi(ctx, { account, aiKey, skipPreflight }, (vault) => transferInstructions(ctx, vault, transfer));
 
-/** Sends a swap signed by the AI key alone: what it sells counts against its allowance like any other spending. */
+/** Sends a swap signed by the AI key alone: selling the dollar token counts against its allowance like any other spending; another token it can sell only if its role names it. */
 export const swapTokens = (ctx: ChainContext, { account, aiKey, skipPreflight, ...swap }: Swap & AsAi) =>
   sendAsAi(ctx, { account, aiKey, skipPreflight }, (vault) => swapInstructions(ctx, vault, swap));

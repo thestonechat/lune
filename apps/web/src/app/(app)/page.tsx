@@ -6,7 +6,7 @@ import { TokenList } from "@/components/home/token-list";
 import { AddToHomeHint } from "@/components/shell/add-to-home-hint";
 import { PullToRefresh } from "@/components/shell/pull-to-refresh";
 import { Screen } from "@/components/ui/screen";
-import { Wordmark } from "@/components/ui/lune-mark";
+import { Lockup } from "@/components/ui/lune-mark";
 import { HomeActions } from "@/components/wallet/home-actions";
 
 export default function HomePage() {
@@ -14,7 +14,7 @@ export default function HomePage() {
     <Screen>
       <PullToRefresh />
       <header className="flex min-h-11 items-center pt-2">
-        <Wordmark className="text-[34px]" />
+        <Lockup className="text-[34px]" />
       </header>
       <BalanceHero />
       <div className="mb-7">

@@ -7,9 +7,14 @@ import { formatEvery, formatMoney, shortAddress } from "./format";
 
 /**
  * A swap reads from the user's side. `base` is the wallet's main token (the one the AI allowance is counted in):
- * trading it for X is buying X; trading X back into it is selling X. Unknown base → "buy".
+ * trading it for X is buying X, trading X back into it is selling X, and any other pair is a plain swap
+ * (also while the base isn't known yet).
  */
-const isSale = (bought: Money, base?: string | null) => !!base && bought.token.mint === base;
+function swapSide(sold: Money, bought: Money, base?: string | null): "buy" | "sell" | "swap" {
+  if (base && sold.token.mint === base) return "buy";
+  if (base && bought.token.mint === base) return "sell";
+  return "swap";
+}
 
 export const counterpartyName = (c: { name: string | null; address: string } | null) => (c ? (c.name ?? shortAddress(c.address)) : "Unknown");
 
@@ -19,7 +24,7 @@ export function approvalTitle(a: Approval, base?: string | null): string {
     case "payment":
       return p.to.name ? `Pay ${p.to.name}` : "Send to a new address";
     case "swap":
-      return isSale(p.buy, base) ? `Sell ${p.sell.token.symbol}` : `Buy ${p.buy.token.symbol}`;
+      return { buy: `Buy ${p.buy.token.symbol}`, sell: `Sell ${p.sell.token.symbol}`, swap: `Swap ${p.sell.token.symbol} → ${p.buy.token.symbol}` }[swapSide(p.sell, p.buy, base)];
     case "add_contact_address":
       return `Save ${p.contactName}`;
     case "remove_contact_address":
@@ -78,7 +83,11 @@ export function describeActivity(item: ActivityItem, base?: string | null): Acti
     case "swap":
       return {
         tone: "swap",
-        title: isSale(item.bought, base) ? `Sold ${formatMoney(item.sold)}` : `Bought ${formatMoney(item.bought)}`,
+        title: {
+          buy: `Bought ${formatMoney(item.bought)}`,
+          sell: `Sold ${formatMoney(item.sold)}`,
+          swap: `Swapped ${formatMoney(item.sold)} for ${formatMoney(item.bought)}`,
+        }[swapSide(item.sold, item.bought, base)],
         subtitle: "Swap",
         changes: [pos(item.bought), neg(item.sold)],
         byAi,

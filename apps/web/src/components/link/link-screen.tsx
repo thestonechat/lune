@@ -1,6 +1,5 @@
 "use client";
 
-import { use } from "react";
 import { joinCodeSchema } from "@lune/core/contracts";
 import { isApiError } from "@/lib/api/client";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -8,14 +7,15 @@ import { PasskeySignIn } from "@/components/onboarding/passkey-sign-in";
 import { PairHeading, PairShell } from "@/components/pair/pair-shell";
 import { PairProblem } from "@/components/pair/pair-problem";
 import { useMe } from "@/hooks/use-me";
+import { useRouteParam } from "@/hooks/use-route-param";
 import { JoinReview } from "./join-review";
 
 /**
  * `/link/<code>`: an owner lets a new device in. Scanning the QR opens Safari, not the installed app, so a visitor
  * without a session signs in with their passkey first, then reviews the request.
  */
-export function LinkScreen({ params }: { params: Promise<{ code: string }> }) {
-  const parsed = joinCodeSchema.safeParse(decodeURIComponent(use(params).code));
+export function LinkScreen() {
+  const parsed = joinCodeSchema.safeParse(decodeURIComponent(useRouteParam("code")));
   const { data: me, error } = useMe();
   const signedOut = isApiError(error, "unauthorized");
 

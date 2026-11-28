@@ -1,38 +1,45 @@
-import { motion } from 'motion/react';
+import type { LookalikeCheck } from '@lune/core/contracts';
+import type { SolanaAddress } from '@lune/core/types';
+import { Check } from 'lucide-react';
+import { AnimatePresence, motion } from 'motion/react';
 import { OrbitMark } from '@/components/ui/Brand';
 import { cn } from '@/components/ui/cn';
 import { fast, spring } from '@/lib/motion';
+import { useAddressCheck } from './useAddressCheck';
 import { useFloatingPosition } from './useFloatingPosition';
 
-/** Shared-layout id: the Save chip expands into the save card. */
-export const SAVE_LAYOUT_ID = 'lune-save';
+/** Shared-layout id: an address's Save chip expands into its save card. */
+export const saveLayoutId = (address: SolanaAddress | null) => `lune-save-${address ?? 'text'}`;
 
-const CHIP_BOX = { width: 112, height: 32 };
+/** Compact enough to sit after an address on its line (stacked lines of addresses included). */
+const CHIP_BOX = { width: 76, height: 26, beside: true };
+const SAVED_BOX = { width: 200, height: 26, beside: true };
 
 interface SelectionChipProps {
-  kind: 'address' | 'text';
+  address: SolanaAddress;
   range: Range;
-  onActivate: () => void;
+  /** Opens the save card, handing over the contacts check when it already answered. */
+  onActivate: (check: LookalikeCheck | null) => void;
 }
 
-/** Small pill at the end of a selection: "Save" for Solana addresses, a quieter "Ask Lune" for any other text. */
-export function SelectionChip({ kind, range, onActivate }: SelectionChipProps) {
-  const { style, offscreen } = useFloatingPosition(range, CHIP_BOX);
-  const save = kind === 'address';
+/** Small pill next to an address on the page: "Save", or the contact's name with a check once it is saved. */
+export function SelectionChip({ address, range, onActivate }: SelectionChipProps) {
+  const check = useAddressCheck(address);
+  const saved = check?.verdict === 'known' ? (check.matches[0]?.contact?.name ?? null) : null;
+  const { style, offscreen } = useFloatingPosition(range, saved ? SAVED_BOX : CHIP_BOX);
 
   return (
     <motion.button
       type="button"
-      layoutId={save ? SAVE_LAYOUT_ID : undefined}
-      // Never animate scroll-driven moves; the chip → card hand-off is still measured when the chip leaves.
-      layoutDependency={kind}
+      layoutId={saveLayoutId(address)}
+      // Never animate scroll-driven moves; the chip → card hand-off (and the Save → name swap) are still measured.
+      layoutDependency={saved}
       // Keep the page's selection and focus: the press must not collapse what the user just selected.
       onMouseDown={(e) => e.preventDefault()}
-      onClick={onActivate}
-      aria-label={save ? 'Save this address to Lune contacts' : 'Ask Lune about the selected text'}
+      onClick={() => onActivate(check)}
+      aria-label={saved ? `Saved in Lune as ${saved}` : 'Save this address to Lune contacts'}
       className={cn(
-        'fixed inline-flex h-8 select-none items-center gap-1.5 border font-sans antialiased pr-3 pl-2 text-[13px] leading-none font-medium whitespace-nowrap shadow-[0_8px_24px_-8px_rgb(0_0_0/0.5)] transition-colors duration-150',
-        save ? 'border-line bg-surface text-ink hover:border-accent/50' : 'border-line/70 bg-surface/95 text-muted hover:text-ink',
+        'fixed inline-flex h-[26px] max-w-[200px] select-none items-center gap-1.5 overflow-hidden border border-line bg-surface pr-2.5 pl-1.5 font-sans text-[12.5px] leading-none font-medium whitespace-nowrap text-ink antialiased shadow-[0_8px_24px_-8px_rgb(0_0_0/0.5)] transition-colors duration-150 hover:border-accent/50',
         offscreen && 'invisible',
       )}
       style={{ ...style, maxHeight: undefined, borderRadius: 999 }}
@@ -42,8 +49,21 @@ export function SelectionChip({ kind, range, onActivate }: SelectionChipProps) {
       whileTap={{ scale: 0.94 }}
       transition={spring}
     >
-      <OrbitMark className={cn('size-4', save ? 'text-accent' : 'text-muted')} />
-      {save ? 'Save' : 'Ask Lune'}
+      <AnimatePresence initial={false} mode="popLayout">
+        {saved ? (
+          <motion.span key="saved" className="flex min-w-0 items-center gap-1.5" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0, transition: spring }} exit={{ opacity: 0, transition: fast }}>
+            <span className="grid size-4 shrink-0 place-items-center rounded-full bg-ok/15 text-ok" aria-hidden>
+              <Check className="size-3" strokeWidth={3} />
+            </span>
+            <span className="truncate">{saved}</span>
+          </motion.span>
+        ) : (
+          <motion.span key="save" className="flex items-center gap-1.5" exit={{ opacity: 0, y: -6, transition: fast }}>
+            <OrbitMark className="size-4 text-accent" />
+            Save
+          </motion.span>
+        )}
+      </AnimatePresence>
     </motion.button>
   );
 }

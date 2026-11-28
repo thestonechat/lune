@@ -11,12 +11,19 @@
  *   GET    /api/sessions                    → Session[]
  *   POST   /api/sessions                    CreateSessionRequest → SessionToken   (the Siri key)
  *   DELETE /api/sessions/:id
+ *
+ * The apps send `timezoneHeader()` with every request. Whenever a session opens (onboarding, signing in, a device
+ * joining) the server keeps that zone as the user's clock: daily rules and the agent's sense of time run on it.
  */
 import { z } from "zod";
 import { approvalSchema } from "./approvals";
 import { baseUnitsSchema, idSchema, solanaAddressSchema, timestampSchema, tokenSchema } from "./common";
 import { passkeyAssertionSchema, passkeyCreationOptionsSchema, passkeyRegistrationSchema } from "./signing";
 import { walletSchema, walletSignerSchema } from "./wallet";
+
+/** Request header with the IANA zone of the device's clock: "Asia/Tbilisi". Anything the server does not know as a zone is ignored. */
+export const TIMEZONE_HEADER = "x-lune-timezone";
+export const timezoneHeader = (): Record<string, string> => ({ [TIMEZONE_HEADER]: Intl.DateTimeFormat().resolvedOptions().timeZone });
 
 /** Mirrors the `session_kind` enum. web = PWA/browser · siri = Shortcut key (agent endpoint only) · extension. */
 export const sessionKindSchema = z.enum(["web", "siri", "extension"]);

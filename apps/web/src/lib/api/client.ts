@@ -35,6 +35,8 @@ import type {
   SaveContactRequest,
   SaveContactResponse,
   SessionToken,
+  HistoryRange,
+  TokenHistory,
   WalletOverview,
 } from "@lune/core/contracts";
 import type { SendRequest, SwapQuote, SwapQuoteRequest, SwapRequest, SwapToken } from "@lune/ui/wallet";
@@ -81,6 +83,9 @@ export interface ApiClient {
   listSwapTokens(): Promise<SwapToken[]>;
   quoteSwap(input: SwapQuoteRequest): Promise<SwapQuote>;
   createSwap(input: SwapRequest): Promise<Approval>;
+
+  // ── Market ── a wallet token's price over time (its mainnet twin's), for the token screen.
+  getTokenHistory(mint: string, range: HistoryRange): Promise<TokenHistory>;
 
   // ── Approvals ──
   listApprovals(status?: ApprovalStatus): Promise<Approval[]>;

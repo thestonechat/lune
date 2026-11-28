@@ -104,7 +104,7 @@ export const createRuleTool = defineTool({
     context.requestApproval(approval);
     return {
       content:
-        `NOT ACTIVE YET. The rule "${name}" needs the owner's approval once (approval id ${approval.id}). The user now sees an approval card and can confirm it with Face ID. ` +
+        `NOT ACTIVE YET. The rule "${name}" needs the owner's approval once. The user now sees an approval card and can confirm it with Face ID. ` +
         `Once approved, the AI runs it on its own${limits}. Tell them briefly; do not call the tool again for this.`,
       summary: "Asked for your approval",
       detail: `A new rule needs your OK once. After that Lune runs it on its own${limits}.`,
@@ -112,8 +112,8 @@ export const createRuleTool = defineTool({
   },
 });
 
+/** A rule as the model reads it. It goes by its name: there is no id for the model to copy back. */
 const forModel = (rule: Rule) => ({
-  id: rule.id,
   name: rule.name,
   does: describeRule(rule.params),
   status: rule.status,
@@ -144,20 +144,24 @@ export const listRulesTool = defineTool({
 export const pauseRuleTool = defineTool({
   name: "pause_rule",
   description: "Pause an active rule so it stops running. Resuming is the user's to do, in the app.",
-  input: z.object({ rule: z.string().min(1).describe("The rule's id from list_rules, or its name.") }),
+  input: z.object({ rule: z.string().min(1).describe("The rule's name from list_rules, or enough of it to tell it apart.") }),
   category: "wallet",
   kind: "act",
   label: () => "Pausing the rule…",
   async execute({ rule: wanted }, context) {
     const rules = await context.wallet.listRules(context.userId);
     const text = wanted.trim().toLowerCase();
-    const byId = rules.filter((rule) => rule.id === text);
-    const matches = byId.length > 0 ? byId : rules.filter((rule) => rule.name.toLowerCase().includes(text));
+    const named = rules.filter((rule) => rule.name.toLowerCase().includes(text));
+    // The full name wins over a part of it, and a rule that can be paused over one that cannot.
+    const exact = named.filter((rule) => rule.name.toLowerCase() === text);
+    const fitting = exact.length > 0 ? exact : named;
+    const active = fitting.filter((rule) => rule.status === "active");
+    const matches = active.length > 0 ? active : fitting;
     const [match] = matches;
     if (!match || matches.length > 1) {
       const problem = match ? `"${wanted}" fits several rules` : `No rule matches "${wanted}"`;
       return {
-        content: `${problem}. ${json({ rules: rules.map(forModel) })} Use a rule's id, or ask the user which one.`,
+        content: `${problem}. ${json({ rules: rules.map(forModel) })} Use a rule's name, or ask the user which one.`,
         summary: match ? "Looked at your rules and found more than one match" : "Looked at your rules and found no match",
       };
     }

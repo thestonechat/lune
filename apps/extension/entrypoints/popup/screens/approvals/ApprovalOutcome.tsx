@@ -11,6 +11,7 @@ import { SuccessCheck } from '@/components/ui/SuccessCheck';
 import { approvalLine, isContactChange, movesFunds } from '@/components/wallet/approvalMeta';
 import { softSpring } from '@/lib/motion';
 import { useRouter } from '../../router';
+import { useBaseMint } from '@/hooks/useAllowance';
 
 export type DecidedStatus = Exclude<ApprovalStatus, 'pending'>;
 
@@ -46,9 +47,9 @@ interface View {
   glow?: 'ok' | 'danger';
 }
 
-function view(approval: Approval, status: DecidedStatus): View {
+function view(approval: Approval, status: DecidedStatus, base: string | null | undefined): View {
   const { payload } = approval;
-  const line = approvalLine(payload);
+  const line = approvalLine(payload, base);
   const nothing = movesFunds(payload) ? 'Nothing was sent' : 'Nothing changed';
   switch (status) {
     case 'executed':
@@ -72,7 +73,7 @@ function view(approval: Approval, status: DecidedStatus): View {
 export function ApprovalOutcome({ approval, status }: { approval: Approval; status: DecidedStatus }) {
   const reset = useRouter((s) => s.reset);
   const heading = useRef<HTMLHeadingElement>(null);
-  const { visual, title, body, glow } = view(approval, status);
+  const { visual, title, body, glow } = view(approval, status, useBaseMint());
 
   useEffect(() => heading.current?.focus(), [status]);
 

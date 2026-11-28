@@ -1,9 +1,10 @@
 /**
- * Data prefetching: the signed-in essentials on app start, and a route's data on the intent to open it (PrefetchLink).
- * Prefetches respect each query's staleTime, so repeating one is free while the data is fresh.
+ * Prefetching. Data: the signed-in essentials on app start, and a route's data on the intent to open it
+ * (PrefetchLink); these respect each query's staleTime, so repeating one is free while the data is fresh.
+ * Screens: every route's shell on app start, so no navigation waits on the server.
  */
 import type { QueryClient } from "@tanstack/react-query";
-import { activityQueries, allowanceQueries, approvalQueries, contactQueries, meQueries, ruleQueries, walletQueries } from "./queries";
+import { activityQueries, allowanceQueries, approvalQueries, contactQueries, marketQueries, meQueries, ruleQueries, walletQueries } from "./queries";
 import { sessionToken } from "./session";
 
 type Prefetch = (qc: QueryClient, param: string) => unknown;
@@ -25,6 +26,8 @@ const routes: [RegExp, Prefetch][] = [
   [/^\/contacts(?:\/[^/]+)?$/, contacts],
   [/^\/approve\/([^/]+)$/, (qc, id) => qc.prefetchQuery(approvalQueries.detail(qc, id))],
   [/^\/settings$/, (qc) => qc.prefetchQuery(meQueries.detail())],
+  // A token opens on its day chart.
+  [/^\/token\/([^/]+)$/, (qc, mint) => Promise.all([qc.prefetchQuery(walletQueries.overview()), qc.prefetchQuery(marketQueries.history(mint, "1d"))])],
   // Ask Lune's header menu shows the daily limit and the running rules.
   [/^\/ask$/, (qc) => Promise.all([qc.prefetchQuery(allowanceQueries.current()), qc.prefetchQuery(ruleQueries.list())])],
   [/^\/ask\/allowance$/, (qc) => qc.prefetchQuery(allowanceQueries.current())],
@@ -39,6 +42,12 @@ export function prefetchRoute(qc: QueryClient, href: string) {
     if (match) return void prefetch(qc, decodeURIComponent(match[1] ?? ""));
   }
 }
+
+/** Every screen a tap or a redirect opens. Detail routes ([id]) are fetched by the links to them, as those appear. */
+const SCREENS = ["/", "/activity", "/ask", "/ask/allowance", "/ask/automations", "/contacts", "/contacts/new", "/settings", "/send", "/swap", "/receive", "/link", "/welcome"];
+
+/** App start: the shell of each screen. Kept for the whole visit (next.config.ts) and across launches (public/sw.js). */
+export const prefetchScreens = (router: { prefetch: (href: string) => void }) => SCREENS.forEach((href) => router.prefetch(href));
 
 /** App start, signed in: everything Home and the tabs show first. */
 export function prefetchStartup(qc: QueryClient) {

@@ -1,10 +1,11 @@
 import type { Approval, Counterparty } from '@lune/core/contracts';
 import { baseUnitsToUsd, SendFailed, SendReview, type SendToken } from '@lune/ui/wallet';
-import { useRef, useState, type FormEvent } from 'react';
+import { useRef, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
-import { PasswordField } from '@/components/ui/TextField';
+import { OwnerProofField } from '@/components/wallet/OwnerProofField';
 import { useDecideApproval } from '@/hooks/useApprovalDecision';
+import { useOwnerProof } from '@/hooks/useOwnerProof';
 import { MessageError } from '@/lib/messaging';
 
 interface ReviewSheetProps {
@@ -47,44 +48,33 @@ export function ReviewSheet({ open, onClose, recipient, token, amount, approval,
   );
 }
 
-/** The owner's password unlocks the device key in the background, which signs and submits. */
+/** The owner's password or Touch ID unlocks the device key in the background, which signs and submits. */
 function PasswordForm({ approval, onSigned }: { approval: Approval; onSigned: (approval: Approval) => void }) {
-  const [password, setPassword] = useState('');
+  const proof = useOwnerProof();
   const field = useRef<HTMLInputElement>(null);
   const { approve } = useDecideApproval(approval.id);
   const wrong = approve.error instanceof MessageError && approve.error.code === 'wrong_password';
   const error = wrong ? 'That password is not right.' : (approve.error?.message ?? null);
   const blocked = approval.simulation?.ok === false;
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!password || blocked) return;
-    approve.mutate(password, {
+    if (blocked) return;
+    const given = await proof.get();
+    if (!given) return;
+    approve.mutate(given, {
       onSuccess: onSigned,
       onError: () => {
-        setPassword('');
+        proof.clear();
         field.current?.focus();
       },
     });
   };
 
   return (
-    <form onSubmit={submit} className="grid gap-3 pt-1 motion-safe:animate-wallet-rise">
-      <PasswordField
-        ref={field}
-        label="Password"
-        hideLabel
-        autoFocus
-        autoComplete="current-password"
-        placeholder="Your Lune password"
-        value={password}
-        onChange={(e) => {
-          setPassword(e.target.value);
-          if (approve.isError) approve.reset();
-        }}
-        error={error}
-      />
-      <Button type="submit" size="lg" block loading={approve.isPending} disabled={!password || blocked}>
+    <form onSubmit={(e) => void submit(e)} className="grid gap-3 pt-1 motion-safe:animate-wallet-rise">
+      <OwnerProofField ref={field} proof={proof} autoFocus error={error} onEdit={() => approve.isError && approve.reset()} />
+      <Button type="submit" size="lg" block loading={approve.isPending} disabled={!proof.ready || blocked}>
         {approve.isPending ? 'Sending…' : 'Send'}
       </Button>
     </form>

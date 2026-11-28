@@ -39,11 +39,3 @@ export function ApprovalSkeletonBody() {
     </div>
   );
 }
-
-export function ApprovalSkeleton() {
-  return (
-    <ApprovalShell>
-      <ApprovalSkeletonBody />
-    </ApprovalShell>
-  );
-}

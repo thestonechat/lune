@@ -6,6 +6,7 @@ import { cn } from '@/components/ui/cn';
 import { formatBaseUnits, formatMoney } from '@/lib/format';
 import { fadeUp, stagger } from '@/lib/motion';
 import { approvalAmount, approvalTitle } from './approvalMeta';
+import { useBaseMint } from '@/hooks/useAllowance';
 
 /** A few words under the amount saying what happens to it. */
 function caption(payload: ApprovalPayload): { text: string; mono: boolean } | null {
@@ -26,6 +27,7 @@ function caption(payload: ApprovalPayload): { text: string; mono: boolean } | nu
 /** Top of an approval: plain serif title, the big amount, one caption. Long numbers shrink, then wrap; never spill. */
 export function ApprovalHero({ payload, risky = false }: { payload: ApprovalPayload; risky?: boolean }) {
   const amount = approvalAmount(payload);
+  const base = useBaseMint();
   const value = amount && formatBaseUnits(amount.amount, amount.token.decimals);
   const under = caption(payload);
   return (
@@ -37,7 +39,7 @@ export function ApprovalHero({ payload, risky = false }: { payload: ApprovalPayl
         </motion.p>
       )}
       <motion.h2 variants={fadeUp} className="max-w-full font-display text-[28px] leading-tight tracking-[-0.01em] text-balance break-words">
-        {approvalTitle(payload)}
+        {approvalTitle(payload, base)}
       </motion.h2>
       {amount && value && (
         <motion.p variants={fadeUp} className="mt-2 flex max-w-full flex-wrap items-baseline justify-center gap-x-1.5 leading-none">

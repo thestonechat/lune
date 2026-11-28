@@ -7,12 +7,13 @@ import { fast, spring } from '@/lib/motion';
 import { ActivityDetails } from './ActivityDetails';
 import { describeActivity } from './activityMeta';
 import { BlockedHero } from './BlockedHero';
+import { useBaseMint } from '@/hooks/useAllowance';
 
 /** One feed item (PWA row: title, "subtitle · time", amount). Tapping discloses the details inline. */
 export function ActivityRow({ item }: { item: ActivityItem }) {
   const [open, setOpen] = useState(false);
   const detailsId = useId();
-  const view = describeActivity(item);
+  const view = describeActivity(item, useBaseMint());
   const failed = item.type !== 'blocked' && item.status === 'failed';
 
   return (

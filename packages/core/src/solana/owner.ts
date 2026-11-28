@@ -31,10 +31,12 @@ import { buildTransaction, sendTransaction, type TxOutcome } from "./tx";
 
 export type OwnerAction =
   /**
-   * Grant the AI key its allowance for a token (creates the AI role), or change the amount / period.
+   * Grant the AI key its allowance for a token (creates the AI role), or change the amount / period — and name the
+   * tokens it may sell on its own (`sells`, the whole list each time): those it can hand to the bank, nobody else.
+   * Three of them still fit a passkey's instruction, a browser's extra clientDataJSON key included; a fourth does not.
    * Changing it starts a fresh spending window — for every token the AI has an allowance for.
    */
-  | { kind: "set_allowance"; aiKey: SolanaAddress; mint: SolanaAddress; perPeriod: bigint; periodSeconds: number }
+  | { kind: "set_allowance"; aiKey: SolanaAddress; mint: SolanaAddress; perPeriod: bigint; periodSeconds: number; sells: SolanaAddress[] }
   /** Give another device full owner access (e.g. the phone's passkey). */
   | { kind: "add_owner"; owner: OwnerKey }
   /** Remove a role by id. The account's first owner (role 0) can never be removed. */
@@ -61,20 +63,23 @@ export type OwnerProof =
 
 /**
  * `authorize` builds the one Swig instruction the acting owner has to authorize (preceded by the secp256r1
- * precompile instruction for a passkey). `setup` runs before it, outside the smart account.
+ * precompile instruction for a passkey). `setup` runs before it and `after` after it, outside the smart account.
  */
-type Plan = { setup: TransactionInstruction[]; authorize: (options: SwigInstructionOptions) => Promise<TransactionInstruction[]> };
+type Plan = { setup: TransactionInstruction[]; authorize: (options: SwigInstructionOptions) => Promise<TransactionInstruction[]>; after: TransactionInstruction[] };
+
+/** An action that is its one Swig instruction and nothing around it. */
+const alone = (authorize: Plan["authorize"]): Plan => ({ setup: [], authorize, after: [] });
 
 function plan(ctx: ChainContext, { swig, vault }: LoadedAccount, roleId: number, action: OwnerAction): Plan {
   switch (action.kind) {
     case "add_owner":
-      return { setup: [], authorize: (o) => getAddAuthorityInstructions(swig, roleId, authorityInfo(action.owner), Actions.set().all().get(), o) };
+      return alone((o) => getAddAuthorityInstructions(swig, roleId, authorityInfo(action.owner), Actions.set().all().get(), o));
     case "remove_signer":
-      return { setup: [], authorize: (o) => getRemoveAuthorityInstructions(swig, roleId, action.roleId, o) };
+      return alone((o) => getRemoveAuthorityInstructions(swig, roleId, action.roleId, o));
     case "transfer":
     case "swap": {
-      const { setup, inner } = action.kind === "transfer" ? transferInstructions(ctx, vault, action) : swapInstructions(ctx, vault, action);
-      return { setup, authorize: (o) => getSignInstructions(swig, roleId, inner, false, o) };
+      const { setup, inner, after } = action.kind === "transfer" ? transferInstructions(ctx, vault, action) : swapInstructions(ctx, vault, action);
+      return { setup, authorize: (o) => getSignInstructions(swig, roleId, inner, false, o), after };
     }
     case "set_allowance": {
       const aiKey = new PublicKey(action.aiKey);
@@ -83,14 +88,13 @@ function plan(ctx: ChainContext, { swig, vault }: LoadedAccount, roleId: number,
       // Swig only accepts unspent limits when a role's actions are written, so the role is replaced as a whole:
       // the AI's limits for other tokens are kept, and every window starts fresh.
       const kept = aiRole ? readLimits(aiRole).filter((limit) => !limit.mint.equals(mint)) : [];
-      const actions = aiRoleActions([...kept, { mint, recurringAmount: action.perPeriod, window: toSlots(action.periodSeconds) }]);
-      return {
-        setup: [],
-        authorize: (o) =>
-          aiRole
-            ? getUpdateAuthorityInstructions(swig, roleId, aiRole.id, updateAuthorityReplaceAllActions(actions), o)
-            : getAddAuthorityInstructions(swig, roleId, createEd25519AuthorityInfo(aiKey), actions, o),
-      };
+      const limits = [...kept, { mint, recurringAmount: action.perPeriod, window: toSlots(action.periodSeconds) }];
+      const actions = aiRoleActions(limits, action.sells.map((sold) => new PublicKey(sold)), ctx.feePayer.publicKey);
+      return alone((o) =>
+        aiRole
+          ? getUpdateAuthorityInstructions(swig, roleId, aiRole.id, updateAuthorityReplaceAllActions(actions), o)
+          : getAddAuthorityInstructions(swig, roleId, createEd25519AuthorityInfo(aiKey), actions, o),
+      );
     }
   }
 }
@@ -101,11 +105,11 @@ async function planFor(ctx: ChainContext, { account, owner, action }: OwnerReque
 }
 
 export async function buildOwnerAction(ctx: ChainContext, request: OwnerRequest): Promise<OwnerChallenge> {
-  const { setup, authorize } = await planFor(ctx, request);
+  const { setup, authorize, after } = await planFor(ctx, request);
   const payer = ctx.feePayer.publicKey;
 
   if (request.owner.type === "device") {
-    const tx = await buildTransaction(ctx, [...setup, ...(await authorize({ payer }))]);
+    const tx = await buildTransaction(ctx, [...setup, ...(await authorize({ payer })), ...after]);
     return { type: "device", message: Buffer.from(tx.message.serialize()).toString("base64") };
   }
 
@@ -163,7 +167,7 @@ export async function submitOwnerAction(ctx: ChainContext, request: OwnerRequest
     return sendTransaction(ctx, tx);
   }
   if (challenge.type === "passkey" && proof.type === "passkey" && request.owner.type === "passkey") {
-    const { setup, authorize } = await planFor(ctx, request);
+    const { setup, authorize, after } = await planFor(ctx, request);
     const signed = await webauthnSignature(proof.assertion);
     const authorized = await authorize({
       payer: ctx.feePayer.publicKey,
@@ -175,8 +179,8 @@ export async function submitOwnerAction(ctx: ChainContext, request: OwnerRequest
         return signed;
       },
     });
-    // The precompile instruction must sit directly before the Swig instruction, so setup goes first.
-    const tx = await buildTransaction(ctx, [...setup, ...authorized]);
+    // The precompile instruction must sit directly before the Swig instruction, so nothing goes in between.
+    const tx = await buildTransaction(ctx, [...setup, ...authorized, ...after]);
     tx.sign([ctx.feePayer]);
     return sendTransaction(ctx, tx);
   }

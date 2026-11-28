@@ -2,6 +2,7 @@ import type { ActivityItem, Counterparty } from '@lune/core/contracts';
 import { ArrowDownLeft, ArrowLeftRight, ArrowUpRight, Repeat, ShieldAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 import { formatDelta, formatMoney, shortAddress } from '@/lib/format';
+import { swapSide } from './approvalMeta';
 
 export interface ActivityView {
   icon: ReactNode;
@@ -37,7 +38,7 @@ const BLOCKED_TITLE: Record<BlockedItem['reason'], string> = {
 };
 
 /** Plain-words presentation of one feed item (same copy as the PWA). The row and the details both read from this. */
-export function describeActivity(item: ActivityItem): ActivityView {
+export function describeActivity(item: ActivityItem, base?: string | null): ActivityView {
   const byLune = item.signer === 'ai_agent';
   switch (item.type) {
     case 'payment': {
@@ -54,7 +55,11 @@ export function describeActivity(item: ActivityItem): ActivityView {
       return {
         icon: <ArrowLeftRight />,
         tile: 'bg-accent-soft text-accent',
-        title: `Bought ${item.bought.token.symbol}`,
+        title: {
+          buy: `Bought ${formatMoney(item.bought)}`,
+          sell: `Sold ${formatMoney(item.sold)}`,
+          swap: `Swapped ${formatMoney(item.sold)} for ${formatMoney(item.bought)}`,
+        }[swapSide(item.sold, item.bought, base)],
         subtitle: 'Swap',
         amount: { text: formatMoney(item.bought, { signed: true }), className: 'text-ok' },
       };

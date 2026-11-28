@@ -14,6 +14,9 @@ const FONT_FILES = {
 
 /** The Lune web app + API (no CORS: the extension reaches it with a host permission). Same default as lib/env.ts. */
 const APP_ORIGIN = new URL((import.meta.env.WXT_APP_URL as string | undefined) ?? 'http://localhost:3000').origin;
+/** A build for another server gets its own folder (`.output/chrome-mv3-lune.stonech.at`), so it never replaces the local one. */
+const APP_HOST = new URL(APP_ORIGIN).hostname;
+const OUT_DIR_SUFFIX = APP_HOST === 'localhost' ? '' : `-${APP_HOST}`;
 
 /** Entrypoints that exist only for local testing and must never ship. */
 const DEV_ONLY_ENTRYPOINTS = new Set(['playground']);
@@ -22,6 +25,7 @@ const DEV_ONLY_ENTRYPOINTS = new Set(['playground']);
 export default defineConfig({
   modules: ['@wxt-dev/module-react'],
   dev: { server: { port: 3001 } },
+  outDirTemplate: `{{browser}}-mv{{manifestVersion}}{{modeSuffix}}${OUT_DIR_SUFFIX}`,
   vite: () => ({ plugins: [tailwindcss()] }),
   manifest: {
     name: 'Lune',

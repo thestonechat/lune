@@ -4,7 +4,7 @@
  * after a crash or a serverless timeout by just being driven again.
  */
 import { z } from "zod";
-import type { MessageContext } from "./events";
+import type { MessageContext, ToolKind } from "./events";
 
 export const toolCallSchema = z.object({
   id: z.string(),
@@ -18,7 +18,8 @@ interface Stored {
   runId: string;
 }
 export type TranscriptMessage =
-  | (Stored & { role: "user"; content: string; context?: MessageContext })
+  /** `rule` = an automation rule wrote it, not the user (the rule's name). */
+  | (Stored & { role: "user"; content: string; context?: MessageContext; rule?: string })
   | (Stored & { role: "assistant"; content: string | null; toolCalls: ToolCall[] })
   | (Stored & { role: "tool"; content: string; toolCallId: string });
 
@@ -57,6 +58,19 @@ export function turnsSinceUser(transcript: readonly TranscriptMessage[]): number
     if (message?.role === "assistant") turns++;
   }
   return turns;
+}
+
+/** Whether a rule's message is part of the run: the daily brief, written with nobody there to watch. */
+export function ruleDriven(transcript: readonly TranscriptMessage[], runId: string): boolean {
+  return transcript.some((message) => message.runId === runId && message.role === "user" && message.rule !== undefined);
+}
+
+/**
+ * The tools a run may use. A run a rule drives only reads: what it reads (news, web pages) is never in a position
+ * to move money or change the wallet, whatever it says. The acting tools are not offered and cannot be called.
+ */
+export function toolsFor<Tool extends { kind: ToolKind }>(transcript: readonly TranscriptMessage[], runId: string, tools: readonly Tool[]): readonly Tool[] {
+  return ruleDriven(transcript, runId) ? tools.filter((tool) => tool.kind === "read") : tools;
 }
 
 /** The user's words, followed by the page text they selected — labelled, because a page wrote it, not the user. */

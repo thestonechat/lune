@@ -1,9 +1,9 @@
 "use client";
 
 import { UserRoundX } from "lucide-react";
-import { use } from "react";
 import { useAllowance } from "@/hooks/use-allowance";
 import { isAwaitingConfirmation, useContact } from "@/hooks/use-contacts";
+import { useRouteParam } from "@/hooks/use-route-param";
 import type { Allowance, Contact } from "@/lib/api/types";
 import { explorerAddressUrl, toNumber } from "@/lib/format";
 import { AddressText } from "@/components/ui/address";
@@ -82,8 +82,8 @@ function ContactView({ contact }: { contact: Contact }) {
   );
 }
 
-export function ContactDetail({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export function ContactDetail() {
+  const id = useRouteParam("id");
   const { data: contact, isPending } = useContact(id);
   return (
     <Screen>

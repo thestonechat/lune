@@ -4,7 +4,6 @@ import { useReducedMotion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useLayoutEffect, useRef, type ReactNode, type RefObject } from "react";
 import { pageIn } from "@/components/ui/motion";
-import { useHydrated } from "@/hooks/use-hydrated";
 
 /** Routes that place fixed UI inside the page (the chat): a transform on an ancestor would move it for the fade's duration. */
 const still = (pathname: string) => pathname === "/ask";
@@ -28,12 +27,10 @@ function OnRouteChange({ target }: { target: RefObject<HTMLDivElement | null> })
  */
 export function PageTransition({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
-  // URL data: read only after hydration so the layout stays in the prerendered shell.
-  const hydrated = useHydrated();
   return (
     <div ref={ref}>
       {children}
-      {hydrated && <OnRouteChange target={ref} />}
+      <OnRouteChange target={ref} />
     </div>
   );
 }

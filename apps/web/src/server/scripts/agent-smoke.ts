@@ -1,12 +1,13 @@
 /**
  * Smoke test of the AI's side of the wallet: calls the agent's `WalletProvider` the way its tools do, with no model
  * in between, on devnet. Run by the API smoke test (packages/core/scripts/api-smoke.ts), which sets the wallet up
- * and afterwards signs or rejects, as the owner, the six approvals this leaves pending.
+ * and afterwards signs or rejects, as the owner, the seven approvals this leaves pending.
  *
  *   cd apps/web && bun --env-file=../../.env src/server/scripts/agent-smoke.ts <userId> <conversationId> <contactId> <contactAddress> <strangerAddress>
  *
- * Expects an allowance of 50 a day with none of it spent, a balance above 160, and the contact saved and confirmed.
+ * Expects an allowance of 50 a day with none of it spent, a balance above 160, 2 tJUP, and the contact saved and confirmed.
  */
+import type { ActionOutcome } from "@lune/agent";
 import { formatUnits, parseUnits, type Approval, type Counterparty, type Money } from "@lune/core/contracts";
 import { asSolanaAddress } from "@lune/core/types";
 import { walletFor } from "../agent-wallet";
@@ -31,6 +32,13 @@ const contact: Counterparty = { address: asSolanaAddress(contactAddress), name: 
 const stranger: Counterparty = { address: asSolanaAddress(strangerAddress), name: null, contactId: null };
 const pay = (to: Counterparty, amount: string, toolCall: string) => wallet.pay(userId, { to, amount: dollars(amount), memo: null, idempotencyKey: toolCall });
 const warnings = (approval: Approval) => approval.simulation?.warnings.map((warning) => warning.code) ?? [];
+/** How a call ended, for the line a check prints: when one fails, this says what came back instead. */
+const ended = (outcome: ActionOutcome) =>
+  outcome.kind === "executed"
+    ? `${outcome.tx.status}${outcome.tx.error ? ` (${outcome.tx.error})` : ""} ${outcome.tx.explorerUrl}`
+    : outcome.kind === "approval_required"
+      ? `the owner is asked (${outcome.approval.reason})`
+      : `refused (${outcome.blocked.message})`;
 
 const [known] = await wallet.listContacts(userId);
 check(known?.id === contactId && known.addresses[0] === contact.address, `the AI sees the contact ${known?.name} and its confirmed address`);
@@ -65,51 +73,83 @@ check(
 const sol = await wallet.findToken(userId, "sol");
 check(sol?.symbol === "tSOL", `asked for SOL, the wallet trades its test token ${sol?.symbol}`);
 const held = async () => (await wallet.getOverview(userId)).portfolio.holdings.find((holding) => holding.token.mint === sol.mint);
-const quote = await wallet.quoteSwap(userId, { sell: dollar.symbol, buy: "SOL", sellAmount: "10" });
+check((await wallet.findToken(userId, "USD"))?.mint === dollar.mint, `"USD" is the wallet's dollar token, ${dollar.symbol}`);
+// The agent's swaps carry no quote id: two tokens and an amount, priced when the swap is made. A quote is only ever an answer.
+const quote = await wallet.quoteSwap(userId, { sell: "USD", buy: "SOL", amount: "10", amountIn: "sell" });
 check(
   quote.simulation.ok && BigInt(quote.buy.amount) > 0n && quote.fee.amount === fee("10") && quote.simulation.fees?.lune?.amount === quote.fee.amount,
   `quote: 10 ${dollar.symbol} → ${formatUnits(quote.buy.amount, sol.decimals)} ${sol.symbol}, Lune fee ${formatUnits(quote.fee.amount, dollar.decimals)} ${dollar.symbol}, ${quote.route}`,
 );
-// The quote with half a percent more to receive — inside what the market may move — under its old signature.
-const [quoted = "", signed = ""] = quote.quoteId.split(".");
-const better = { ...JSON.parse(Buffer.from(quoted, "base64url").toString()), bought: String((BigInt(quote.buy.amount) * 1005n) / 1000n) };
-const forged = `${Buffer.from(JSON.stringify(better)).toString("base64url")}.${signed}`;
-const tricked = await wallet.swap(userId, { quoteId: forged, idempotencyKey: "swap-0" }).then(
-  () => true,
-  () => false,
+check(!(await held()) && (await wallet.getAllowance(userId))?.remaining === dollars("40").amount, "a quote trades nothing and spends nothing");
+/** Whether two amounts are within 1% of each other: the market moves between two quotes. */
+const near = (a: bigint, b: bigint) => (a > b ? a - b : b - a) * 100n <= b;
+const buying = { sell: "USD", buy: "SOL", amount: "10", amountIn: "sell" } as const;
+const bought = await wallet.swap(userId, { ...buying, idempotencyKey: "swap-1" });
+check(
+  bought.kind === "executed" && bought.tx.status === "confirmed" && bought.tx.amount?.amount === dollars("10").amount && bought.tx.fee?.amount === fee("10") && bought.tx.bought && near(BigInt(bought.tx.bought.amount), BigInt(quote.buy.amount)),
+  `buy inside the limit, priced and made in one call: one transaction, signed by the AI key → ${ended(bought)}`,
 );
-check(!tricked && (await wallet.getAllowance(userId))?.remaining === dollars("40").amount, "a quote id that was touched up by half a percent is refused, nothing spent");
-const bought = await wallet.swap(userId, { quoteId: quote.quoteId, idempotencyKey: "swap-1" });
-check(bought.kind === "executed" && bought.tx.status === "confirmed", `buy inside the limit: one transaction, signed by the AI key → ${bought.kind === "executed" ? bought.tx.explorerUrl : ""}`);
 const position = await held();
 check(
-  position?.amount === quote.buy.amount && (position.valueUsd ?? 0) > 9 && (await wallet.getAllowance(userId))?.remaining === dollars("30").amount,
-  `the vault holds the ${formatUnits(quote.buy.amount, sol.decimals)} ${sol.symbol} that was quoted, worth $${position?.valueUsd?.toFixed(2)}; 10 of the allowance went, fee included`,
+  position?.amount === bought.tx.bought.amount && (position.valueUsd ?? 0) > 9 && (await wallet.getAllowance(userId))?.remaining === dollars("30").amount,
+  `the vault holds the ${formatUnits(position?.amount ?? "0", sol.decimals)} ${sol.symbol} the receipt says, worth $${position?.valueUsd?.toFixed(2)}; 10 of the allowance went, fee included`,
 );
-const again = await wallet.swap(userId, { quoteId: quote.quoteId, idempotencyKey: "swap-1" });
-check(again.kind === "executed" && again.tx.signature === bought.tx.signature && (await held())?.amount === quote.buy.amount, "the same tool call again swaps nothing more");
-
-const back = await wallet.quoteSwap(userId, { sell: "SOL", buy: dollar.symbol, sellAmount: formatUnits(position.amount, sol.decimals) });
-const selling = await wallet.swap(userId, { quoteId: back.quoteId, idempotencyKey: "swap-2" });
+const again = await wallet.swap(userId, { ...buying, idempotencyKey: "swap-1" });
 check(
-  selling.kind === "approval_required" && selling.approval.reason === "selling takes your signature" && selling.approval.simulation?.ok && selling.approval.simulation.changes.length === 2 && (await held())?.amount === quote.buy.amount,
-  `selling it back for ${formatUnits(back.buy.amount, dollar.decimals)} ${dollar.symbol}: the AI key may not, the owner is asked`,
+  again.kind === "executed" && again.tx.signature === bought.tx.signature && again.tx.bought?.amount === bought.tx.bought.amount && (await held())?.amount === position.amount,
+  "the same tool call again swaps nothing more, and its receipt is the trade that was made",
 );
-const none = await wallet.quoteSwap(userId, { sell: "SOL", buy: dollar.symbol, sellAmount: "5" });
-const oversold = await wallet.swap(userId, { quoteId: none.quoteId, idempotencyKey: "swap-3" });
-check(!none.simulation.ok && oversold.kind === "blocked", "selling more than the wallet holds is refused");
 
-const large = await wallet.quoteSwap(userId, { sell: dollar.symbol, buy: "SOL", sellAmount: "45" });
-const waiting = await wallet.swap(userId, { quoteId: large.quoteId, idempotencyKey: "swap-4" });
+// The amount can also be what to buy, or a worth in dollars.
+const exact = await wallet.quoteSwap(userId, { sell: "USD", buy: "SOL", amount: "0.01", amountIn: "buy" });
+check(
+  exact.buy.amount === parseUnits("0.01", sol.decimals).toString() && near(BigInt(exact.sell.amount) * BigInt(quote.buy.amount), BigInt(quote.sell.amount) * BigInt(exact.buy.amount)),
+  `asked what 0.01 ${sol.symbol} costs: ${formatUnits(exact.sell.amount, dollar.decimals)} ${dollar.symbol} for exactly that, at the same price`,
+);
+const worth = await wallet.quoteSwap(userId, { sell: "SOL", buy: "USD", amount: "5", amountIn: "usd" });
+check(
+  worth.sell.token.mint === sol.mint && near(BigInt(worth.buy.amount), BigInt(dollars("5").amount)),
+  `asked what 5 dollars' worth of ${sol.symbol} sells for: ${formatUnits(worth.sell.amount, sol.decimals)} ${sol.symbol} → ${formatUnits(worth.buy.amount, dollar.decimals)} ${dollar.symbol}`,
+);
+
+// One token for another, neither of them the dollar token. What the AI key sells here is tSOL, which its role lets go to the bank.
+const crossed = await wallet.swap(userId, { sell: "SOL", buy: "ETH", amount: formatUnits(BigInt(position.amount) / 2n, sol.decimals), amountIn: "sell", idempotencyKey: "swap-5" });
+check(
+  crossed.kind === "executed" && crossed.tx.status === "confirmed" && crossed.tx.bought && crossed.tx.fee?.token.mint === sol.mint && (await wallet.getAllowance(userId))?.remaining === dollars("30").amount,
+  `half of it for ${crossed.kind === "executed" && crossed.tx.bought ? `${formatUnits(crossed.tx.bought.amount, crossed.tx.bought.token.decimals)} ${crossed.tx.bought.token.symbol}` : "tETH"}: signed by the AI key, the fee in ${sol.symbol}, nothing out of the allowance → ${ended(crossed)}`,
+);
+const selling = await wallet.swap(userId, { sell: "SOL", buy: "USD", amount: formatUnits((await held())?.amount ?? "0", sol.decimals), amountIn: "sell", idempotencyKey: "swap-2" });
+check(
+  selling.kind === "executed" && selling.tx.status === "confirmed" && selling.tx.bought && !(await held()) && (await wallet.getAllowance(userId))?.remaining === dollars("30").amount,
+  `selling the rest for ${selling.kind === "executed" && selling.tx.bought ? formatUnits(selling.tx.bought.amount, dollar.decimals) : "some"} ${dollar.symbol}: the AI key may, on its own, and the allowance stays where it was → ${ended(selling)}`,
+);
+const signedFor = await wallet.swap(userId, { sell: "JUP", buy: "USD", amount: "2", amountIn: "sell", idempotencyKey: "swap-6" });
+check(
+  signedFor.kind === "approval_required" && signedFor.approval.reason === "selling tJUP takes your signature" && signedFor.approval.simulation?.ok && signedFor.approval.simulation.changes.length === 2,
+  "selling tJUP, a token the AI's role does not name: the AI key cannot move it, the owner is asked",
+);
+const oversold = await wallet.swap(userId, { sell: "SOL", buy: "USD", amount: "5", amountIn: "sell", idempotencyKey: "swap-3" });
+check(oversold.kind === "blocked", "selling more than the wallet holds is refused");
+const unknown = await wallet.swap(userId, { sell: "USD", buy: "DOGE", amount: "1", amountIn: "sell", idempotencyKey: "swap-7" }).then(
+  () => null,
+  (error: unknown) => (error instanceof Error ? error.message : null),
+);
+check(unknown?.includes("DOGE"), `a token the wallet does not know is named in the refusal: ${unknown}`);
+
+// A round amount to buy, about 45 dollars of it: over what is left of the allowance, so it is the owner's to sign.
+const wanted = ((BigInt(quote.buy.amount) * 45n) / 10n / 1_000_000n) * 1_000_000n;
+const waiting = await wallet.swap(userId, { sell: "USD", buy: "SOL", amount: formatUnits(wanted, sol.decimals), amountIn: "buy", idempotencyKey: "swap-4" });
 check(
   waiting.kind === "approval_required" &&
     waiting.approval.reason === "over the daily allowance" &&
     waiting.approval.payload.kind === "swap" &&
-    waiting.approval.payload.fee?.amount === fee("45") &&
+    waiting.approval.payload.buy.amount === wanted.toString() &&
+    near(BigInt(waiting.approval.payload.sell.amount), BigInt(dollars("45").amount)) &&
+    waiting.approval.payload.fee?.amount === ((BigInt(waiting.approval.payload.sell.amount) * BigInt(process.env.LUNE_FEE_BPS ?? 10)) / 10_000n).toString() &&
     waiting.approval.simulation?.ok &&
-    waiting.approval.simulation.fees?.lune?.amount === fee("45") &&
+    waiting.approval.simulation.fees?.lune?.amount === waiting.approval.payload.fee.amount &&
     warnings(waiting.approval).includes("exceeds_allowance"),
-  `buy over the limit: the owner is asked, and shown Lune's fee of ${formatUnits(fee("45"), dollar.decimals)} ${dollar.symbol}`,
+  `buying exactly ${formatUnits(wanted, sol.decimals)} ${sol.symbol}, over the limit: the owner is asked for ${waiting.kind === "approval_required" && waiting.approval.payload.kind === "swap" ? formatUnits(waiting.approval.payload.sell.amount, dollar.decimals) : "about 45"} ${dollar.symbol}, Lune's fee shown`,
 );
 
 const refused = await wallet.requestRule(userId, { name: "Pay a stranger", params: { kind: "recurring_pay", to: stranger, amount: dollars("1"), everySeconds: 3600, memo: null }, idempotencyKey: "rule-1" }).then(
@@ -122,4 +162,6 @@ check(rule.payload.kind === "create_rule" && rule.status === "pending" && (await
 check((await wallet.getApproval(userId, rule.id))?.id === rule.id && (await wallet.getApproval(userId, crypto.randomUUID())) === null, "the AI can read its approvals, and only real ones");
 const brief = await wallet.requestRule(userId, { name: "Morning brief · every day at 8:00", params: { kind: "brief", at: "08:00" }, idempotencyKey: "rule-3" });
 check(brief.payload.kind === "create_rule" && brief.status === "pending", "a daily brief is a rule like any other: it waits for the owner");
+const takeProfit = await wallet.requestRule(userId, { name: "Sell 3 of SOL above $1", params: { kind: "price_trigger", token: sol, when: "above", priceUsd: 1, side: "sell", spend: dollars("3") }, idempotencyKey: "rule-4" });
+check(takeProfit.payload.kind === "create_rule" && takeProfit.status === "pending", "so is a rule that sells once a price is reached");
 process.exit(0);

@@ -7,8 +7,8 @@
  *   POST /api/swap          SwapRequest → Approval (`swap`)    then prepare → sign → submit (approvals.ts)
  *
  * What a swap is today: real tokens on devnet, traded against Lune's own pool at the live mainnet price (Jupiter's
- * quote for the tokens they stand for). One transaction moves both sides and Lune's fee, or nothing. One side of a
- * swap is always the wallet's main token (tUSD).
+ * quote for the tokens they stand for). One transaction moves both sides and Lune's fee, or nothing. Any token on
+ * the list swaps for any other: the main token (tUSD) need not be one of the two.
  *
  * The quoted amount is what arrives: the pool pays `buy` exactly. When it is signed the price is checked again, and
  * if the market has moved more than 1% from the quote the swap is refused (`conflict`) — ask for a new quote.

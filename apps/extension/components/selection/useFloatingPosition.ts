@@ -9,12 +9,16 @@ export interface FloatingBox {
   width: number;
   /** Expected height; the element grows away from the anchor, so this only decides above vs. below. */
   height: number;
+  /** Prefer sitting right after the range on its own line, when nothing follows it there (inline chips). */
+  beside?: boolean;
 }
 
 export interface FloatingPosition {
   style: CSSProperties;
   /** The anchor is scrolled out of view (the element is clamped to the viewport edge). */
   offscreen: boolean;
+  /** Placed on the range's line, right after it. */
+  beside: boolean;
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max));
@@ -27,23 +31,43 @@ function endRect(range: Range): DOMRect | null {
   return rect.width > 0 || rect.height > 0 ? rect : null;
 }
 
-function place(range: Range | null, { width, height }: FloatingBox): FloatingPosition {
+/** The nearest block around a node (the line box's container). */
+function blockOf(node: Node): Element | null {
+  let element = node instanceof Element ? node : node.parentElement;
+  while (element?.parentElement && getComputedStyle(element).display.startsWith('inline')) element = element.parentElement;
+  return element;
+}
+
+/** Whether anything visible follows the range on the line it ends on (then a chip there would cover it). */
+function lineGoesOn(range: Range, end: DOMRect): boolean {
+  const block = blockOf(range.endContainer);
+  if (!block) return true;
+  const rest = document.createRange();
+  rest.setStart(range.endContainer, range.endOffset);
+  rest.setEnd(block, block.childNodes.length);
+  return [...rest.getClientRects()].some((r) => r.width > 1 && r.top < end.bottom - 2 && r.bottom > end.top + 2);
+}
+
+function place(range: Range | null, { width, height, beside }: FloatingBox): FloatingPosition {
   const vw = Math.min(innerWidth, document.documentElement.clientWidth || innerWidth);
   const vh = innerHeight;
   const end = range && endRect(range);
   if (!end) {
-    return { style: { top: CORNER, left: Math.max(MARGIN, vw - width - CORNER), maxHeight: vh - CORNER * 2, transformOrigin: 'top right' }, offscreen: false };
+    return { style: { top: CORNER, left: Math.max(MARGIN, vw - width - CORNER), maxHeight: vh - CORNER * 2, transformOrigin: 'top right' }, offscreen: false, beside: false };
+  }
+  const offscreen = end.bottom < 0 || end.top > vh || end.right < 0 || end.left > vw;
+  if (beside && range && end.right + GAP + width <= vw - MARGIN && !lineGoesOn(range, end)) {
+    return { style: { top: end.top + (end.height - height) / 2, left: end.right + GAP, transformOrigin: 'left center' }, offscreen, beside: true };
   }
   const left = clamp(end.right - 20, MARGIN, vw - width - MARGIN);
-  const offscreen = end.bottom < 0 || end.top > vh || end.right < 0 || end.left > vw;
   const below = vh - end.bottom - GAP - MARGIN;
   const above = end.top - GAP - MARGIN;
   if (below >= height || below >= above) {
     const top = clamp(end.bottom + GAP, MARGIN, vh - MARGIN - height);
-    return { style: { top, left, maxHeight: vh - top - MARGIN, transformOrigin: 'top left' }, offscreen };
+    return { style: { top, left, maxHeight: vh - top - MARGIN, transformOrigin: 'top left' }, offscreen, beside: false };
   }
   const bottom = clamp(vh - end.top + GAP, MARGIN, vh - MARGIN - height);
-  return { style: { bottom, left, maxHeight: vh - bottom - MARGIN, transformOrigin: 'bottom left' }, offscreen };
+  return { style: { bottom, left, maxHeight: vh - bottom - MARGIN, transformOrigin: 'bottom left' }, offscreen, beside: false };
 }
 
 /**

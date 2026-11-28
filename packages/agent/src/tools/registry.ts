@@ -31,6 +31,10 @@ export interface ToolContext {
   requestApproval(approval: Approval): void;
   /** What tools have returned so far in this conversation; lets a tool check that a URL was really seen. */
   toolOutputs: readonly string[];
+  /** What the user wrote in this conversation, page text they attached included; lets a tool check that an address was really given. */
+  userTexts: readonly string[];
+  /** The approval requests this conversation put to the owner, oldest first, in their latest known state. */
+  approvals(): Promise<Approval[]>;
 }
 
 export interface ToolResult {

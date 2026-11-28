@@ -5,14 +5,22 @@ import type { SwapQuoteRequest, SwapToken } from "../types";
 
 export type SwapSide = "sell" | "buy";
 
-/** The wallet's dollar token: one side of every swap. */
+/** The wallet's dollar token: the default side to pay with. */
 export const MAIN_SYMBOL = "tUSD";
 const isMain = (t: SwapToken) => t.token.symbol === MAIN_SYMBOL;
 
-/** Pay the dollar token, receive SOL ("tSOL", its test mirror; else the first other token). */
-function defaults(tokens: SwapToken[]) {
-  const sell = tokens.find(isMain) ?? tokens[0];
-  const buy = tokens.find((t) => t !== sell && /^t?SOL$/.test(t.token.symbol)) ?? tokens.find((t) => t !== sell);
+/** A pair to open the form on (a token screen's Buy / Sell); a mint the list doesn't have falls back to the default. */
+export interface SwapPair {
+  sell?: string | null;
+  buy?: string | null;
+}
+
+/** The `initial` pair, else pay the dollar token and receive SOL ("tSOL", its test mirror; else the first other token). */
+function defaults(tokens: SwapToken[], initial: SwapPair | undefined) {
+  const named = (mint: string | null | undefined) => (mint ? tokens.find((t) => t.token.mint === mint) : undefined);
+  const sell = named(initial?.sell) ?? tokens.find(isMain) ?? tokens[0];
+  const asked = named(initial?.buy);
+  const buy = (asked !== sell ? asked : undefined) ?? tokens.find((t) => t !== sell && /^t?SOL$/.test(t.token.symbol)) ?? tokens.find((t) => t !== sell);
   return { sell: sell?.token.mint ?? null, buy: buy?.token.mint ?? null };
 }
 
@@ -20,13 +28,13 @@ function defaults(tokens: SwapToken[]) {
  * The swap form's own state, no server calls: which token on each side, what was typed, and the quote request it
  * makes. Tokens resolve against the latest list, so balances stay fresh while the form is open.
  */
-export function useSwapDraft(tokens: SwapToken[] | undefined) {
+export function useSwapDraft(tokens: SwapToken[] | undefined, initial?: SwapPair) {
   const [chosen, setChosen] = useState<{ sell: string | null; buy: string | null } | null>(null);
   const [typed, setRawEntry] = useState("");
   const [flips, setFlips] = useState(0);
 
   const list = useMemo(() => tokens ?? [], [tokens]);
-  const mints = chosen ?? defaults(list);
+  const mints = chosen ?? defaults(list, initial);
   const sell = list.find((t) => t.token.mint === mints.sell) ?? null;
   const buy = list.find((t) => t.token.mint === mints.buy) ?? null;
 
@@ -55,18 +63,16 @@ export function useSwapDraft(tokens: SwapToken[] | undefined) {
     [mints.buy, mints.sell],
   );
 
-  /** Choose a token for one side. The other side's token flips instead; a pair without the dollar token gets it opposite. */
+  /** Choose a token for one side (any pair). Picking the other side's token flips the pair instead. */
   const pick = useCallback(
     (side: SwapSide, mint: string, quoted?: Money | null) => {
       const other = side === "sell" ? mints.buy : mints.sell;
       if (mint === other) return flip(quoted);
       if (mint === mints[side]) return;
-      const main = list.find(isMain)?.token.mint ?? other;
-      const keep = list.find((t) => t.token.mint === mint && isMain(t)) ? other : main;
-      setChosen(side === "sell" ? { sell: mint, buy: keep } : { sell: keep, buy: mint });
-      if (side === "sell" || keep !== mints.sell) setRawEntry("");
+      setChosen(side === "sell" ? { sell: mint, buy: mints.buy } : { sell: mints.sell, buy: mint });
+      if (side === "sell") setRawEntry("");
     },
-    [flip, list, mints],
+    [flip, mints],
   );
 
   const max = useCallback(() => sell && setRawEntry(baseUnitsToEntry(BigInt(sell.amount), sell.token.decimals)), [sell]);
@@ -74,7 +80,13 @@ export function useSwapDraft(tokens: SwapToken[] | undefined) {
   /** Back to an empty amount (the pair stays). */
   const clear = useCallback(() => setRawEntry(""), []);
 
-  return { sell, buy, entry, setEntry, sellAmount, insufficient, request, flip, pick, max, clear, flips };
+  /** A fresh form: empty amount, and the pair back to `initial` / the default. */
+  const reset = useCallback(() => {
+    setChosen(null);
+    setRawEntry("");
+  }, []);
+
+  return { sell, buy, entry, setEntry, sellAmount, insufficient, request, flip, pick, max, clear, reset, flips };
 }
 
 export type SwapDraft = ReturnType<typeof useSwapDraft>;

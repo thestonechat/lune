@@ -29,7 +29,7 @@ const toIso = (timestamp: string): string => new Date(timestamp).toISOString();
 
 /** User messages in the event log that the run loop has not yet handed to the model, oldest first. */
 const waitingMessages = (conversationId: string) => sql`
-  select e.seq, e.payload->>'text' as text, e.payload->'context' as context from agent_events e
+  select e.seq, e.payload->>'text' as text, e.payload->'context' as context, e.payload->'rule' as rule from agent_events e
   where e.conversation_id = ${conversationId} and e.type = 'user_message'
     and e.seq > (select coalesce(max(m.event_seq), 0) from agent_messages m where m.conversation_id = ${conversationId})
   order by e.seq`;
@@ -311,7 +311,7 @@ export async function finishRun(run: DrivenRun, end: { status: RunEndStatus; out
 
 // ── Transcript ──────────────────────────────────────────────────────────────
 
-const userContentSchema = z.object({ content: z.string(), context: messageContextSchema.optional() });
+const userContentSchema = z.object({ content: z.string(), context: messageContextSchema.optional(), rule: z.string().optional() });
 const toolContentSchema = z.object({ content: z.string() });
 const assistantContentSchema = z.object({ content: z.string().nullable(), tool_calls: z.array(toolCallSchema).optional() });
 
@@ -411,7 +411,7 @@ export async function deliverUserMessages(run: DrivenRun): Promise<number[]> {
   const rows = await db.execute(sql`
     insert into agent_messages (run_id, conversation_id, role, content, event_seq)
     select r.id, r.conversation_id, 'user'::message_role,
-      jsonb_strip_nulls(jsonb_build_object('content', waiting.text, 'context', waiting.context)), waiting.seq
+      jsonb_strip_nulls(jsonb_build_object('content', waiting.text, 'context', waiting.context, 'rule', waiting.rule)), waiting.seq
     from agent_runs r
     cross join lateral (${waitingMessages(run.conversationId)}) waiting
     where r.id = ${run.id} and r.driver_id = ${run.driverId} and r.status = 'running'

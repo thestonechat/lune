@@ -4,6 +4,16 @@ import type { Tone } from '@/components/ui/Badge';
 import { formatMoney } from '@/lib/format';
 import { isManipulationSuspected } from './WarningList';
 
+/**
+ * A swap from the user's side. `base` = the wallet's main token mint (the AI allowance's token): trading it for X is
+ * buying X, X back into it is selling X; any other pair (or an unknown base) is a plain swap.
+ */
+export function swapSide(sold: Money, bought: Money, base?: string | null): 'buy' | 'sell' | 'swap' {
+  if (base && sold.token.mint === base) return 'buy';
+  if (base && bought.token.mint === base) return 'sell';
+  return 'swap';
+}
+
 export const APPROVAL_ICON: Record<ApprovalKind, LucideIcon> = {
   payment: Send,
   swap: ArrowLeftRight,
@@ -58,12 +68,12 @@ export const isContactChange = (payload: ApprovalPayload) => payload.kind === 'a
 export const movesFunds = (payload: ApprovalPayload) => payload.kind === 'payment' || payload.kind === 'swap';
 
 /** Short plain-words title, amount kept apart: "Pay Nika", "Buy SOL", "Change agent's daily limit". */
-export function approvalTitle(payload: ApprovalPayload): string {
+export function approvalTitle(payload: ApprovalPayload, base?: string | null): string {
   switch (payload.kind) {
     case 'payment':
       return payload.to.name ? `Pay ${payload.to.name}` : 'Send to a new address';
     case 'swap':
-      return `Buy ${payload.buy.token.symbol}`;
+      return { buy: `Buy ${payload.buy.token.symbol}`, sell: `Sell ${payload.sell.token.symbol}`, swap: `Swap ${payload.sell.token.symbol} → ${payload.buy.token.symbol}` }[swapSide(payload.sell, payload.buy, base)];
     case 'add_contact_address':
       return `Save ${payload.contactName}`;
     case 'remove_contact_address':
@@ -97,9 +107,10 @@ export function approvalAmount(payload: ApprovalPayload): Money | null {
 }
 
 /** Title plus amount on one line: "Pay Nika · 40 tUSD". */
-export function approvalLine(payload: ApprovalPayload): string {
+export function approvalLine(payload: ApprovalPayload, base?: string | null): string {
   const amount = approvalAmount(payload);
-  return amount ? `${approvalTitle(payload)} · ${formatMoney(amount)}` : approvalTitle(payload);
+  const title = approvalTitle(payload, base);
+  return amount ? `${title} · ${formatMoney(amount)}` : title;
 }
 
 export const approvalSuspicious = (approval: Approval) => isManipulationSuspected(approval.simulation?.warnings);

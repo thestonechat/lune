@@ -42,8 +42,9 @@ export function useSwapQuote(request: SwapQuoteRequest | null, paused: boolean):
   };
 }
 
-/** A refused pair says so; anything else is "no price right now". */
-const quoteError = (error: Error) => (error instanceof ApiRequestError && error.code === 'not_found' ? QUOTE_ERRORS.noRoute : QUOTE_ERRORS.unavailable);
+/** A refused pair (no route, or one the server won't trade) says so; anything else is "no price right now". */
+const quoteError = (error: Error) =>
+  error instanceof ApiRequestError && (error.code === 'not_found' || error.code === 'invalid_request') ? QUOTE_ERRORS.noRoute : QUOTE_ERRORS.unavailable;
 
 /** The quote ran out or the market moved past it: ask again rather than show an error. */
 const isOutdatedQuote = (error: unknown) => error instanceof ApiRequestError && (error.code === 'expired' || error.code === 'conflict');

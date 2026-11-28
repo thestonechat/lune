@@ -1,5 +1,5 @@
 import { Settings } from 'lucide-react';
-import { OrbitMark, Wordmark } from '@/components/ui/Brand';
+import { Lockup, OrbitMark } from '@/components/ui/Brand';
 import { Button } from '@/components/ui/Button';
 import { IconButton } from '@/components/ui/IconButton';
 import { useOpenSidePanel } from '@/hooks/useOpenSidePanel';
@@ -10,9 +10,8 @@ export function HomeHeader() {
   const sidePanel = useOpenSidePanel();
   return (
     <header className="flex h-14 shrink-0 items-center gap-2 px-4">
-      <div className="flex flex-1 items-center gap-2 text-accent">
-        <OrbitMark className="size-6" />
-        <Wordmark className="text-[26px] text-ink" />
+      <div className="flex flex-1 items-center">
+        <Lockup className="text-[26px]" />
       </div>
       <Button variant="secondary" size="sm" onClick={sidePanel.open} disabled={!sidePanel.ready} icon={<OrbitMark className="size-4 text-accent" />}>
         Ask Lune

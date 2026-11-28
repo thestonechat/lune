@@ -3,6 +3,8 @@
  * Freshness lives here, per domain; the client-wide defaults (retry, gcTime, persistence) are in lib/query-client.ts.
  */
 import { infiniteQueryOptions, queryOptions, skipToken, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import type { HistoryRange } from "@lune/core/contracts";
+import type { Timeline } from "@lune/agent/client";
 import type { SwapQuoteRequest } from "@lune/ui/wallet";
 import { api } from "./api/client";
 import { ApiError } from "./api/errors";
@@ -47,11 +49,18 @@ export const queryKeys = {
     status: (joinToken: string) => [...queryKeys.join.all, "status", joinToken] as const,
     detail: (code: string) => [...queryKeys.join.all, "detail", code] as const,
   },
-  /** Never persisted: balances for the picker and live, expiring quotes. Invalidate `all` after a swap. */
+  /** Ask Lune's conversation as last shown (see chatQueries). */
+  chat: { all: ["chat"] as const, timeline: () => [...queryKeys.chat.all, "timeline"] as const },
+  /** Balances for the picker, and live, expiring quotes (never persisted). Invalidate `all` after a swap. */
   swap: {
     all: ["swap"] as const,
     tokens: () => [...queryKeys.swap.all, "tokens"] as const,
     quote: (request: SwapQuoteRequest | null) => [...queryKeys.swap.all, "quote", request] as const,
+  },
+  /** Public price history per token and range (persisted: the token screen opens on its last chart). */
+  market: {
+    all: ["market"] as const,
+    history: (mint: string, range: HistoryRange) => [...queryKeys.market.all, "history", mint, range] as const,
   },
 };
 
@@ -63,13 +72,17 @@ const persistedRoots = new Set<unknown>([
   queryKeys.approvals.all[0],
   queryKeys.allowance.all[0],
   queryKeys.rules.all[0],
+  queryKeys.swap.all[0],
+  queryKeys.chat.all[0],
+  queryKeys.market.all[0],
 ]);
 
 /**
  * What is saved for the next launch: plain server data only. Never sign requests, pairing claims or passkey options
- * (challenges, one-time sessions), nor lookalike verdicts (a security check is always asked fresh).
+ * (challenges, one-time sessions), nor lookalike verdicts (a security check is always asked fresh) or swap quotes
+ * (they expire within seconds).
  */
-export const isPersisted = (key: QueryKey) => persistedRoots.has(key[0]) && key[1] !== "lookalike";
+export const isPersisted = (key: QueryKey) => persistedRoots.has(key[0]) && key[1] !== "lookalike" && key[1] !== "quote";
 
 /** Seeds a detail with the list's copy of the item, as old as the list, so it opens instantly and revalidates by its own staleTime. */
 const fromList = <T>(qc: QueryClient, listKey: QueryKey, find: () => T | undefined) => ({
@@ -197,6 +210,11 @@ export const joinQueries = {
     }),
 };
 
+export const chatQueries = {
+  /** Ask Lune's conversation as last shown. Never fetched: useAgentChat writes it from `open()` and the live events. */
+  timeline: () => queryOptions<Timeline>({ queryKey: queryKeys.chat.timeline(), queryFn: skipToken }),
+};
+
 export const swapQueries = {
   tokens: () => queryOptions({ queryKey: queryKeys.swap.tokens(), queryFn: () => api.listSwapTokens(), staleTime: 30 * SECOND }),
   /**
@@ -213,5 +231,20 @@ export const swapQueries = {
       refetchInterval: (q) =>
         q.state.status === "error" ? (isRetryable(q.state.error) ? 10 * SECOND : false) : q.state.data ? Math.max(SECOND, Date.parse(q.state.data.expiresAt) - Date.now() - 2 * SECOND) : false,
       refetchOnWindowFocus: true,
+    }),
+};
+
+/** How long a range's chart is fresh: about one candle (1-minute candles for the hour, 15 for the day, then hours). */
+const HISTORY_FRESH: Record<HistoryRange, number> = { "1h": MINUTE, "1d": 2 * MINUTE, "1w": 10 * MINUTE, "1m": 30 * MINUTE };
+
+export const marketQueries = {
+  /** The short ranges keep moving while they're on screen; the long ones only refresh when they go stale. */
+  history: (mint: string, range: HistoryRange) =>
+    queryOptions({
+      queryKey: queryKeys.market.history(mint, range),
+      queryFn: () => api.getTokenHistory(mint, range),
+      staleTime: HISTORY_FRESH[range],
+      refetchInterval: range === "1h" || range === "1d" ? HISTORY_FRESH[range] : false,
+      retry: (failures, error) => failures < 2 && isRetryable(error),
     }),
 };

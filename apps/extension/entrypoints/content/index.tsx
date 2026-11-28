@@ -5,6 +5,7 @@ import { browser } from 'wxt/browser';
 import type { ContentScriptContext } from 'wxt/utils/content-script-context';
 import { createShadowRootUi } from 'wxt/utils/content-script-ui/shadow-root';
 import { defineContentScript } from 'wxt/utils/define-content-script';
+import { nameContextOf } from '@/components/selection/pageAddresses';
 import { SelectionLayer } from '@/components/selection/SelectionLayer';
 import { currentPage, currentSelectionRange, useSelectionCard } from '@/components/selection/store';
 import { readPageSelection } from '@/hooks/useSelectionAnchor';
@@ -59,19 +60,24 @@ export default defineContentScript({
   async main(ctx) {
     const ensureUi = lazyUi(ctx);
 
-    // Mount when a selection worth reacting to settles; from then on the React layer tracks the selection itself.
-    const maybeMount = () => {
-      if (readPageSelection(null)) void ensureUi();
+    // Mount when the user's own selection with an address in it settles; from then on the React layer tracks it.
+    const maybeMount = (event: Event) => {
+      if (event.isTrusted) ctx.setTimeout(() => readPageSelection(null) && void ensureUi(), 0);
     };
-    ctx.addEventListener(document, 'pointerup', () => ctx.setTimeout(maybeMount, 0), { capture: true, passive: true });
-    ctx.addEventListener(document, 'keyup', () => ctx.setTimeout(maybeMount, 0), { capture: true, passive: true });
+    ctx.addEventListener(document, 'pointerup', maybeMount, { capture: true, passive: true });
+    ctx.addEventListener(document, 'keyup', maybeMount, { capture: true, passive: true });
 
-    // Context menu "Save address to Lune…": open the card at the current selection (top-right when there is none).
+    // Context menu "Save address to Lune…": the card for the first address in the selection, or "no address here"
+    // (anchored at the selection; top-right when there is none).
     const onMessage = (message: unknown) => {
       const event = readContentEvent(message);
       if (!event) return;
-      const range = currentSelectionRange();
-      void ensureUi().then(() => useSelectionCard.getState().open({ text: event.text, range, page: currentPage() }));
+      const page = currentPage();
+      const found = readPageSelection(null)?.addresses[0];
+      const request = found
+        ? { text: found.address, range: found.range, page, nameContext: nameContextOf(found, page) }
+        : { text: event.text, range: currentSelectionRange(), page };
+      void ensureUi().then(() => useSelectionCard.getState().open(request));
     };
     browser.runtime.onMessage.addListener(onMessage);
     ctx.onInvalidated(() => browser.runtime.onMessage.removeListener(onMessage));

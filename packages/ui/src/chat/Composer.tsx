@@ -2,6 +2,7 @@
 
 import { ArrowUp, Mic, Square, X } from "lucide-react";
 import { type FormEvent, type KeyboardEvent, type PointerEvent, type RefObject, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { isFinePointer, useDesktopAutoFocus } from "../focus";
 import { cn } from "./format";
 import { type RecorderError, type VoiceClip, useVoiceRecorder } from "./voice/useVoiceRecorder";
 import { formatClock, Waveform } from "./voice/VoiceBubble";
@@ -40,6 +41,7 @@ interface ComposerProps {
   inputRef?: RefObject<HTMLTextAreaElement | null>;
   placeholder: { idle: string; running: string };
   size?: keyof typeof SIZE;
+  /** Focus on mount — desktop only (on a phone a field nobody tapped shouldn't hold focus). */
   autoFocus?: boolean;
   className?: string;
 }
@@ -53,6 +55,9 @@ export function Composer({ value, onChange, running, onSend, onStop, onVoice, on
   const hold = useRef<{ at: number; x: number } | null>(null);
   const skipClick = useRef(false);
   const [sliding, setSliding] = useState(false);
+  /** Bumped per sent message: a fresh textarea, so the sent text isn't in its edit history (iOS Shake to Undo). */
+  const [field, setField] = useState(0);
+  const refocus = useRef(false);
   const s = SIZE[size];
   const recording = recorder.status !== "idle";
   const hasText = value.trim().length > 0;
@@ -70,18 +75,29 @@ export function Composer({ value, onChange, running, onSend, onStop, onVoice, on
     if (recorder.error === "denied" && onMicBlocked) onMicBlocked();
   }, [recorder.error, onMicBlocked]);
 
+  useDesktopAutoFocus(input, autoFocus);
+  // The fresh textarea keeps the keyboard up if the old one had it (still inside the send tap or Enter).
+  useLayoutEffect(() => {
+    if (!refocus.current) return;
+    refocus.current = false;
+    input.current?.focus();
+  }, [field, input]);
+
   const submit = (e?: FormEvent) => {
     e?.preventDefault();
     if (!hasText) return;
     onSend(value);
     onChange("");
+    refocus.current = document.activeElement === input.current;
+    setField((n) => n + 1);
   };
 
   const finishVoice = async () => {
     setSliding(false);
     const clip = await recorder.stop();
     if (clip) onVoice?.(clip);
-    input.current?.focus();
+    // Back to typing on desktop; on a phone the keyboard stays down after a voice message.
+    if (isFinePointer()) requestAnimationFrame(() => input.current?.focus());
   };
 
   const cancelVoice = () => {
@@ -155,10 +171,10 @@ export function Composer({ value, onChange, running, onSend, onStop, onVoice, on
               Message Lune
             </label>
             <textarea
+              key={field}
               id={id}
               ref={input}
               rows={1}
-              autoFocus={autoFocus}
               value={value}
               onChange={(e) => {
                 onChange(e.target.value);

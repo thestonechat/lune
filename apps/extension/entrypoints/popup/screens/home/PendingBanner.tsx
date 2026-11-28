@@ -5,10 +5,12 @@ import { cn } from '@/components/ui/cn';
 import { approvalLine, approvalSuspicious } from '@/components/wallet/approvalMeta';
 import { fadeUp } from '@/lib/motion';
 import { useRouter } from '../../router';
+import { useBaseMint } from '@/hooks/useAllowance';
 
 /** "Pay Nika · 20 tUSD — Needs your OK" (PWA's pending row). Turns red when one of the waiting requests looks manipulated. */
 export function PendingBanner({ pending }: { pending: Approval[] }) {
   const push = useRouter((s) => s.push);
+  const base = useBaseMint();
   const suspicious = pending.find(approvalSuspicious);
   const lead = suspicious ?? pending[0];
   if (!lead) return null;
@@ -35,7 +37,7 @@ export function PendingBanner({ pending }: { pending: Approval[] }) {
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[15px] leading-5 font-medium text-ink">
-          {approvalLine(lead.payload)}
+          {approvalLine(lead.payload, base)}
         </span>
         <span className={cn('block truncate text-[13px] leading-5', tone)}>
           {suspicious ? 'Looks manipulated' : 'Needs your OK'}

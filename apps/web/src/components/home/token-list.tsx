@@ -20,6 +20,8 @@ const changeTone = (pct: number) => (pct > 0 ? "text-ok" : pct < 0 ? "text-dange
 function TokenRow({ holding: h }: { holding: Holding }) {
   return (
     <ListRow
+      href={`/token/${h.token.mint}`}
+      chevron={false}
       leading={<TokenAvatar logoUrl={h.token.iconUrl ?? null} symbol={h.token.symbol} size="lg" />}
       title={h.token.name}
       subtitle={<span className="font-mono tabular-nums">{formatMoney(h)}</span>}
@@ -35,7 +37,7 @@ function TokenRow({ holding: h }: { holding: Holding }) {
   );
 }
 
-/** Every token in the wallet, Phantom-style. Static rows: there is no per-token activity view. */
+/** Every token in the wallet, Phantom-style. A row opens the token's screen (chart, position, Buy / Sell), its data warmed on intent. */
 export function TokenList() {
   const { data, isPending } = useWalletOverview();
   const base = useBaseMint();

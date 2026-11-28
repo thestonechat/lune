@@ -43,7 +43,7 @@ Pitch line: *"We don't trust the AI — and you don't have to. Even when it's fo
 
 | Feature | Why it matters |
 |---|---|
-| **On-chain AI allowance** (amount per day, per token) | The most the AI can ever move is your daily limit — the chain enforces it even if the AI or our server is compromised |
+| **On-chain AI allowance** (amount per day, per token) | The most the AI can ever pay out is your daily limit, and what it sells for you can only go to Lune's swap — the chain enforces both even if the AI or our server is compromised |
 | **The AI only pays saved contacts** — saving one needs the owner's signature (Face ID / extension) | The AI has no way to add a recipient, even when tricked. Server-enforced — the on-chain guarantee is the cap |
 | **Passkeys, no seed phrase** — synced via iCloud Keychain | Works on phone + laptop with zero key-copying |
 | **Talk to it anywhere**: Siri, PWA chat, browser extension | No addresses, no app-switching, plain language |
@@ -121,8 +121,9 @@ Every owner action is **prepare (server builds) → sign (client) → submit (se
    The agent has no tool or endpoint that writes contacts.
 4. **Explain a market move**: `get_price_history` + `get_onchain_flows` + `web_search` → model writes a short answer + cites
    sources → chat shows a sparkline + source links.
-5. **Swap**: `quote_swap(from, to, amount)` → Jupiter quote → `simulate` → if within the allowance, AI key
-   executes; otherwise approval screen with the simulated balance changes → owner signs → execute.
+5. **Swap**: `swap(sell, buy, amount)` → the server prices the trade (Jupiter) and carries it out in the same call: if the AI
+   may make it alone, the AI key executes and the receipt shows what was traded; otherwise approval screen with the simulated
+   balance changes → owner signs → execute. No quote step and no id in between (`quote_swap` only answers "how much would I get").
 6. **Automation run** (Vercel Cron, every few minutes): due rules (DCA / price trigger / recurring pay) → same `pay`/`swap` path
    signed by the **AI key** → on-chain limit is the hard cap → result goes into the next brief + activity feed.
 7. **Attack**: `read_webpage(url)` on `/news/evil` → injected instruction → AI calls `pay(attacker, all)` → server refuses (not a
@@ -146,7 +147,7 @@ create it if missing (≈0.002 SOL refundable rent). Fees are tiny; our **fee pa
 |---|---|---|
 | Owner — device | ed25519 key in the extension's password vault (role 0, permanent) | Everything: allowance, signers, any transfer |
 | Owner — phone | Passkey (secp256r1), added by QR pairing | Same as the device key — every owner action is one instruction = one Face ID prompt |
-| AI | Server keypair (ed25519), one per wallet, sealed with `AI_KEY_ENCRYPTION_KEY` | On-chain: token program only · tUSD only, the one token it has a cap for · ≤ X per day. Server rules: pays saved contacts only; buys with tUSD, never sells anything else (§6b) |
+| AI | Server keypair (ed25519), one per wallet, sealed with `AI_KEY_ENCRYPTION_KEY` | On-chain: token program only · tUSD: ≤ X per day, to anyone · tSOL, tBTC, tETH: into the bank's token account and nowhere else (that is how it sells, §6b) · any other token: nothing. Server rules: pays saved contacts only |
 | Fee payer | Server keypair | Pays fees/rent. Not a signer on the account — cannot move user funds |
 
 ### Decision: **Swig** · daily cap on-chain · contacts off-chain (Nov 27)
@@ -155,6 +156,8 @@ on-chain** — the guarantee we pitch is *"the most the AI can ever move is your
 server-enforced** ("the AI only pays saved contacts"; contacts live in the DB). We don't claim to be hack-proof.
 (Swig can enforce recipients on-chain too — the first spike run proved it — but every contact edit then needs a
 two-instruction transaction that a passkey can't sign. Not worth the complexity now; roadmap.)
+**Nov 28: the AI may sell.** Owner decision: "worst case you get exited, which is better than sending money to an attacker."
+So the AI role names the tokens it may sell, each with the one place it can go: the bank (§6b, "AI permissions").
 
 `bun run spike` (`packages/core/scripts/spike.ts`, runs on the core functions) proves on devnet, with explorer links:
 AI pays any address inside the cap ✅ · AI over the cap **refused on-chain** (lands as a failed tx with `skipPreflight`) ·
@@ -165,19 +168,25 @@ assertion approves the over-cap payment, changes the cap and adds an owner. SDK:
 **Two addresses per wallet:** `account` (Swig config: roles + limits, holds nothing) and `vault` (PDA that owns the
 token accounts — **the deposit address**).
 
-**AI role** (enforced by the Swig program): `Program(SPL Token)` + `TokenRecurringLimit(mint, perPeriod, window)` per token.
+**AI role** (enforced by the Swig program): `Program(SPL Token)` + `TokenRecurringLimit(tUSD, perPeriod, window)` +
+`TokenDestinationLimit(mint, the bank's token account, any amount)` for each token it may sell: tSOL, tBTC, tETH.
 
 | Guarantee | Enforced |
 |---|---|
-| AI may only call the token program, only for tokens it has a cap for | on-chain |
-| Total AI spend per period (window counted in slots, ≈216k/day) | on-chain |
+| AI may only call the token program, only for tokens its role names | on-chain |
+| Total AI spend of tUSD per period (window counted in slots, ≈216k/day) | on-chain |
+| A token the AI may sell leaves the vault for the bank's token account only: no other address, no burn | on-chain |
 | AI can't change roles, raise its cap, add keys or delegate | on-chain |
 | AI only pays saved contacts · contacts change only with an owner's signature | server |
 | `per_tx_limit`, lookalike / first-time-recipient warnings | server |
 
 **What that means, honestly (Q&A):**
-- Inside the cap the AI key can send to **any** address (or burn). A stolen AI key or a compromised server costs at most
+- Inside the cap the AI key can send tUSD to **any** address (or burn). A stolen AI key or a compromised server costs at most
   one daily cap per day until the owner removes the AI key — never the wallet.
+- tSOL, tBTC and tETH the AI key can hand to the bank, any amount, and to nobody else. A swap pays for them in the same
+  transaction; a thief with the key could also hand them over for nothing. He gains nothing by it: the tokens are then with
+  Lune's bank, which can pay them back. So the honest worst case is "your daily limit to a thief, your SOL/BTC/ETH parked at
+  Lune", not a drained wallet. (Not built: the bank noticing a deposit it did not pay for and settling it.)
 - Every owner action is **one** Swig instruction, so the device key **and** a passkey can sign all of them — including
   changing the cap (proven with a passkey-signed transaction).
 - Changing the cap starts a fresh spending window (Swig rejects a partly spent limit when a role is rewritten, so the role is replaced whole).
@@ -187,7 +196,9 @@ token accounts — **the deposit address**).
 - Passkey transactions hand the Swig program the browser's clientDataJSON **byte for byte** (its auth kind 2, built by
   hand in `owner.ts` — the SDK only builds kind 1, where the program rebuilds the JSON from `type, challenge, origin,
   crossOrigin` and fails with 3026 as soon as a browser adds a key, which Chrome does at random). Any extra keys and any
-  key order are fine; the largest owner transaction (payment that opens a token account) is 1105 of 1232 bytes with them.
+  key order are fine. The largest owner transaction is now the first allowance (it creates the AI role, three sell tokens
+  included): 950 bytes + clientDataJSON, 1202 of 1232 with Chrome's key on a 30-character origin. It fits while the app's
+  origin is at most 60 characters; a fourth sell token (80 bytes) never does. A payment that opens a token account: 1105.
   Proven on devnet with a software authenticator that adds Chrome's key (`spike`, `api-smoke`); iOS Safari still to be tried.
 - Over-cap shows on the explorer as the built-in `InsufficientFunds`; `describeFailure` maps it to `limit_exceeded`.
 
@@ -195,13 +206,13 @@ token accounts — **the deposit address**).
 - `chainContext()` → `{ connection, feePayer, network }` from env · `sealKeypair` / `openKeypair` for per-wallet AI keys
 - `createSmartAccount(ctx, owner)` → `{ account, vault, signature }` — only the fee payer signs
 - `buildOwnerAction(ctx, { account, owner, action })` → challenge · `submitOwnerAction(ctx, request, challenge, proof)` → outcome.
-  Actions: `set_allowance` (creates the AI role or changes the cap) · `add_owner` · `remove_signer` · `transfer` · `swap`
+  Actions: `set_allowance` (creates the AI role or changes the cap; rewrites the list of tokens the AI may sell) · `add_owner` · `remove_signer` · `transfer` · `swap`
 - `simulateTransfer` / `simulateSwap(ctx, account, signer, …)` → balance deltas, or refused with `limit_exceeded`
 - `transferToken(ctx, { account, aiKey, mint, to, amount, skipPreflight? })` — AI-signed; creates the recipient ATA, fee payer pays.
   The chain accepts any recipient: the caller checks "saved contact" first
 - `swapTokens(ctx, { account, aiKey, sellMint, sold, buyMint, bought, fee, treasury })` — AI-signed swap against the bank, one
   transaction (§6b) · `ensureTokenAccount(ctx, holder, mint)` — opens a token account, fee payer pays
-- `getAllowance` (remaining + reset time, from chain) · `getSigners` · `getBalances` / `getBalance` · `getHistory` (refused txs included) · `sendTokens` (bank → vault)
+- `getAllowance` (remaining + reset time, from chain) · `canSell` (may the AI key hand this token to the bank: its role, from chain) · `getSigners` · `getBalances` / `getBalance` · `getHistory` (refused txs included) · `sendTokens` (bank → vault)
 
 ### Tooling
 - **RPC:** Helius free tier (public devnet RPC is rate-limited and flaky). Websocket for confirmations.
@@ -216,16 +227,22 @@ Jupiter (Solana's swap aggregator) only routes on **mainnet**; there is nothing 
 - **Test tokens.** The bank (= the fee payer, `.keys/bank.json`) issues SPL mints that stand for mainnet tokens and have their
   decimals: tSOL, tBTC, tETH, tJUP, tBONK. `bun run bank` creates the mints (keys in `.keys/`, gitignored), the bank's stock and
   the treasury. `tokens.price_mint` = the mainnet mint a token is priced as (tSOL → SOL, tUSD → USDC). Tradable = on the wallet's
-  network with a `price_mint`; one side of a swap is always tUSD.
+  network with a `price_mint`. **Any tradable token swaps for any other** (Nov 28: tSOL → tBTC as well as tUSD → tSOL), priced by
+  Jupiter's route between the two mainnet tokens; same endpoints, same contracts.
 - **One atomic transaction** (`swapTokens`, owner action `swap`): the bank sends what is bought to the vault (a plain transfer
-  the fee payer signs), then ONE Swig instruction carries two transfers: vault → bank what is sold, vault → treasury the fee.
+  the fee payer signs), ONE Swig instruction carries one transfer: vault → bank, everything that is sold, and then the bank passes
+  the fee on to the treasury (a plain transfer again, after the Swig instruction, so the bank need hold none of what is sold).
+  (The fee used to leave the vault for the treasury; the AI's sell permission knows one destination, the bank.)
   All or nothing — a refused cap refuses the whole swap. The vault's account for a token it never held is opened just before, by
-  the fee payer, so that the passkey transaction stays small (measured: 1078 of 1232 bytes with Chrome's extra clientDataJSON key).
+  the fee payer, so that the passkey transaction stays small (about 1075 of 1232 bytes with Chrome's extra clientDataJSON key).
 - **Price.** Jupiter's mainnet quote for `sold − fee`. A quote is exact: the bank pays the quoted amount or the swap is refused.
   It is priced again when the AI carries it out and when an owner signs (at prepare and at submit) and refused when the market is
   more than 1% from it, either way — so there is no slippage setting (`minReceived` = the quote). A quote id is the quote plus the
-  server's signature (HMAC), so its amounts and expiry cannot be touched up inside that 1%.
-- **Lune fee — the revenue line.** `LUNE_FEE_BPS` (default 10 = 0.1%) of what is sold, in that token, paid to the treasury inside
+  server's signature (HMAC), so its amounts and expiry cannot be touched up inside that 1%. Only the human flow (quote → review →
+  sign, `POST /api/swap/quote` → `POST /api/swap`) carries a quote id, and only code carries it. The agent's swap has none: it
+  names two tokens and an amount (of the token sold, of the token bought — which then arrives to the unit — or in US dollars)
+  and the trade is priced when it is made.
+- **Lune fee — the revenue line.** `LUNE_FEE_BPS` (default 10 = 0.1%) of what is sold, in that token, passed on to the treasury by the bank inside
   the same transaction (`LUNE_TREASURY_ADDRESS`; on devnet the wallet of `.keys/treasury.json`). Shown wherever a swap is: quote
   (`fee`, `feeBps`), approval payload (`fee`), every simulation (`fees: { network: "sponsored", lune }`), `transactions.fee_amount`.
 - **Who may swap** (`apps/web/src/server/trading.ts`; what a swap is and costs: `swaps.ts`):
@@ -233,13 +250,26 @@ Jupiter (Solana's swap aggregator) only routes on **mainnet**; there is nothing 
   | Who | How |
   |---|---|
   | The owner (Swap button, `POST /api/swap/quote` → `POST /api/swap`) | An approval signed with the device key or passkey. Not limited by the AI's allowance and not counted against it |
-  | The AI buys with tUSD | The AI key alone, inside the on-chain daily allowance (fee included). Over it: the owner is asked (chat) or the run is skipped (rule) |
-  | The AI sells any other token | Always an owner approval ("selling takes your signature"), from the chat and from rules alike |
+  | The AI sells tUSD (a buy) | The AI key alone, inside the on-chain daily allowance (fee included). Over it: the owner is asked (chat) or the run is skipped (rule) |
+  | The AI sells tSOL, tBTC or tETH, for tUSD or for another token | The AI key alone, any amount, from the chat and from rules (take-profit, stop-loss). Nothing comes out of the allowance |
+  | The AI sells any other token (tJUP, tBONK) | An owner approval ("selling tJUP takes your signature"), from the chat and from rules alike. The AI key cannot move it |
 
-  **Decision — AI permissions:** the AI role keeps exactly one cap, tUSD per day, and no per-token limits. The cap is in dollars; a
-  cap per token would let a stolen key take "the daily limit + one more cap per token", worth whatever the market says that day.
-  This way "the most the AI can ever move is your daily limit" is literally true: on-chain, the AI key on tSOL gets `3006`
-  (permission denied) — in the smoke test and the stolen-key demo. Price: a sale the AI starts (take-profit rule) costs the owner one tap.
+  **Decision — AI permissions (Nov 28, replaces "the AI never sells"):** the AI sells without a Face ID, and on-chain the worst a
+  stolen key can do with what it may sell is hand it to the bank. A cap per token (`TokenRecurringLimit`) would not do: inside
+  it the key can *transfer* the token anywhere. Swig's `TokenDestinationLimit(mint, token account, amount)` with no general limit
+  for that mint does: spiked on devnet with the AI key — to the bank ✅ · to another address `3006` · bank + another address in one
+  instruction `3006` · burn `3006` · naming a delegate, handing over or closing the vault's token account: refused (`43`, `3006`).
+  The role gets one such action per sellable token, destination = the bank's token account,
+  amount = u64 max (the limit is there for *where*, not *how much*).
+  - **Three tokens, not all five.** Each action is 80 bytes of the one instruction that writes the role, and a passkey's
+    instruction has room for three (§6). So: SOL, BTC, ETH (`AI_SELLS` in `swaps.ts`, by price mint). tJUP and tBONK stay
+    "the AI key cannot move it at all" (`3006`). More tokens would need a second role = a second Face ID at onboarding.
+  - **Written with the allowance.** `set_allowance` (onboarding and every change of the limit, one owner instruction) writes the
+    whole list. A wallet whose AI role is older than this cannot sell on its own until its owner next changes the limit:
+    until then the server sees that on-chain (`canSell`) and asks the owner, as before.
+  - **The policy asks the chain, not a list:** tUSD → the remaining allowance (`getAllowance`); any other token → `canSell`.
+  - Shown in the smoke test and the stolen-key demo (`compromised-agent.ts`): the stolen key's transfer of tSOL to an
+    attacker lands on-chain as a failed transaction, `3006`.
 - **Honest label.** Real SPL tokens in the vault, visible in the explorer — but *test* tokens: "Lune test SOL" (tSOL), routes read
   "Jupiter via … · mainnet price, devnet tokens". Never call them SOL. The `paper` flag is gone from contracts, server and UIs.
   Earlier paper positions were reset (local smoke wallets only); their history rows were converted.
@@ -250,7 +280,8 @@ Jupiter (Solana's swap aggregator) only routes on **mainnet**; there is nothing 
   swap instructions (`/swap/v1/swap-instructions`) instead of the two transfers, with `platformFeeBps = LUNE_FEE_BPS` on the quote
   and `feeAccount` = the treasury's token account — Jupiter collects our fee inside the route (it keeps a cut of platform fees:
   check the current terms); (3) the AI role gets `Program(Jupiter)` next to the token program — the USDC `TokenRecurringLimit` still
-  caps what leaves; (4) exact quotes become real slippage (`slippageBps` on the quote request, `minReceived` below the quote);
+  caps what leaves; the AI's sales have no bank to be bound to there (a route pays into pools), so they go back to an owner
+  signature or through an escrow program of ours — not designed; (4) exact quotes become real slippage (`slippageBps` on the quote request, `minReceived` below the quote);
   (5) v0 transactions with lookup tables for route size — the passkey path is the tight one. Not spiked: Jupiter routes through Swig
   (CPI depth, size).
 
@@ -287,12 +318,19 @@ Level 4 is the differentiator: only safe *because* of the on-chain allowance.
 - **Wallet:** `get_balance()` · `get_portfolio()` (holdings + 24h/7d change in $) · `get_history(range)` · `list_contacts()`
 - **Market (mainnet, read-only):** `get_price(token)` · `get_price_history(token, range)` · `get_onchain_flows(token)` (large
   transfers / exchange in-outflows via Helius) · `web_search(query)` (OpenRouter web plugin — verify) · `read_webpage(url)`
-- **Safety:** `explain_transaction(tx | approval_id)` (simulate → decoded instructions + balance deltas) · `check_token(mint)`
+- **Safety:** `explain_transaction(request?)` (the conversation's latest approval request, or one by its number in the list the
+  prompt shows → what it does, simulated balance deltas, warnings) · `check_token(mint)`
   (mint/freeze authority, holder concentration, liquidity → plain-language risk)
-- **Act:** `pay(contact | address, amount, memo)` · `quote_swap(from, to, amount)` · `swap(quote_id)` — each executes with the AI key
-  when inside the allowance, else returns an approval
-- **Automate:** `create_rule(kind: dca | price_trigger | recurring_pay, params)` · `list_rules()` · `pause_rule(id)` — creating a rule
+- **Act:** `pay(contact | address, amount, memo)` · `swap(sell, buy, amount, amount_in: sell | buy | usd)` — each executes with
+  the AI key when the AI may do it alone, else returns an approval · `quote_swap(same)` reads a price and trades nothing
+- **Automate:** `create_rule(kind: dca | price_trigger | recurring_pay, params)` · `list_rules()` · `pause_rule(name)` — creating a rule
   needs owner approval once; runs afterwards use the AI key inside the allowance
+- **No ids through the model (Nov 28).** In production the model copied a 250-character signed quote id into `swap` with one
+  character wrong, three times running. Since then no tool takes anything the model would have to copy letter by letter: tokens,
+  contacts and rules go by name, amounts are numbers, an approval is "the latest" or its number in the conversation, and tool
+  results carry no ids or signatures (the cards do). The one string a model still has to copy is a new recipient's address: `pay`
+  accepts it only if it stands in the conversation exactly as written (or belongs to a saved contact), so a mangled copy is
+  turned back instead of becoming an approval for another wallet. Covered by `packages/agent/src/tools/rules.test.ts`.
 - *(optional)* `search_restaurants` · `book_restaurant` → demo merchant
 
 ### Rules for the model (system prompt)
@@ -377,7 +415,8 @@ updates live via Realtime Broadcast (polling fallback). No contact picker on iOS
 - **Runner (built):** `GET /api/cron/automations` with `Authorization: Bearer $CRON_SECRET` (schedule in `apps/web/vercel.json`, every
   15 min = the Hobby floor; Pro can go to every minute; any other pinger works too) → `runDueRules()` → the same pay / swap path
   with the AI key. Unattended: inside the on-chain allowance and to saved contacts only — what it may not do is a `skipped` run.
-  The one thing it asks for is a sale (§6b): the run is skipped and the approval waits for the owner. One run per `(rule_id, period)`: the run row is written first, and the transaction's idempotency key is `rule:<id>:<period>`.
+  A rule's sale of tSOL, tBTC or tETH is made by the AI key like a buy: take-profit and stop-loss fire with nobody there (§6b).
+  The sale of any other token it asks for: the run is skipped and the approval waits for the owner. One run per `(rule_id, period)`: the run row is written first, and the transaction's idempotency key is `rule:<id>:<period>`.
   Missed slots are not made up for. A price rule triggers once, then ends.
 - **Morning brief = a rule (built), not a screen:** "brief me every morning at 8" → `create_rule` kind `brief` → the usual one-time owner
   confirmation → "Morning brief · every day at 8:00". First due the next time the user's clock (`users.timezone`) reads that hour
@@ -389,9 +428,12 @@ updates live via Realtime Broadcast (polling fallback). No contact picker on iOS
   state (`server/brief.ts`: balance, holdings at market prices with their 24h change, rule runs, AI spend, allowance left, waiting
   approvals, blocked attempts), so the numbers are not the model's. If the user has a run going, that run takes the message at its next
   safe point (mid-run injection); the driver lease keeps a second run from starting. The rule's run row says the agent was asked, not
-  that it answered. A resumed brief waits for its hour. Not built: nothing sets `users.timezone` (default Asia/Tbilisi), and a brief run
-  has the agent's acting tools like any other run (the cap and the contacts rule still hold). No Home card, no `/api/briefs`
-  endpoint, no `Brief` contract.
+  that it answered. A resumed brief waits for its hour. **A brief run only reads:** a run with a rule's message in it gets no acting
+  tools (pay, swap, create/pause rule are neither offered to the model nor callable: `toolsFor` in the agent's transcript.ts) and takes
+  no further messages, so what the user writes meanwhile is answered by the next run. **The user's clock:** both apps send
+  `X-Lune-Timezone` (their `Intl` zone) with every request; whenever a session opens (onboarding, sign-in, a device joining) the server
+  keeps it in `users.timezone` if it is an IANA zone that both the runtime and Postgres know (Asia/Tbilisi stays the fallback).
+  No Home card, no `/api/briefs` endpoint, no `Brief` contract.
 - **Guardian (if time):** scan incoming transfers for dust/poisoning + unknown tokens → push alert.
 - **Schema:** `automation_rules` + `automation_runs` exist (migration `automations`; one run per `(rule_id, period_key)`). A rule is created when an
   owner confirms a `create_rule` approval (signature, no transaction). API: `GET /api/rules`, `GET /api/rules/runs`, `POST /api/rules/:id/pause|resume`.
@@ -479,6 +521,28 @@ Source of truth: `supabase/migrations/` — init (23 tables) · `agent_runtime` 
 
 ---
 
+## 12a. Deploy (live Nov 28)
+
+**https://lune.stonech.at** — Vercel project `lune` (team `stonechats-projects`, Pro; root `apps/web`; functions in **dub1**) + Supabase
+project `lune` (`rdahsqhjnbryrcrcrwxp`, **eu-west-1**) + Solana devnet (same bank, tUSD mint and Helius RPC as local).
+
+- **Redeploy** (Git is not connected; it uploads the working tree): `bun run typecheck`, `cd apps/web && bun run build`, then from the
+  repo root `vercel deploy --prod --yes --scope stonechats-projects`. `.vercelignore` keeps `.env*` and `.keys` out of the upload —
+  the CLI does not read `.gitignore`.
+- **Env**: production values live in Vercel and in the gitignored `.env.prod` (`bun --env-file=.env.prod <script>` runs a script
+  against production). Change one with `vercel env add NAME --environment production --force`, then redeploy.
+- **Database**: `supabase db push --linked` for new migrations. `DATABASE_URL` is the transaction pooler (port 6543), which is why
+  `packages/db` sets `prepare: false` and `max_pipeline: 1`: the pooler never answers a pipelined query, and a request that sent one
+  hung for 300 s.
+- **Time limits**: functions 120 s by default, 300 s for the agent and cron routes (their own `maxDuration`); a database query 15 s,
+  an RPC request 15 s.
+- **Cron**: Vercel Schedules (`apps/web/vercel.json`), every 15 min → `GET /api/cron/automations` with `CRON_SECRET`.
+- **DNS** (Cloudflare): `lune` CNAME → `42919ec243216af3.vercel-dns-016.com`, DNS only.
+- **Extension for production**: `cd apps/extension && WXT_APP_URL=https://lune.stonech.at bun run build` →
+  `.output/chrome-mv3-lune.stonech.at` (Load unpacked); the local build stays in `.output/chrome-mv3`.
+
+---
+
 ## 13. Parallel workstreams (separate Claude Code sessions)
 
 Lock the **API contracts** (zod schemas in `packages/core`) first so streams don't block each other; UI builds against mocks.
@@ -555,13 +619,14 @@ Minimum viable demo (≈18–22h) must exist by **Sat night**.
 ## 17. Judge Q&A prep
 
 - *AI/server hacked?* → worst case = your daily limit, per day, until you remove the AI key. The chain enforces that cap; nothing we run can raise it.
+  What the AI may sell (SOL, BTC, ETH) the key can only send to Lune's swap account: a thief cannot route it to himself.
 - *So the AI could pay a stranger?* → our server only lets it pay contacts you saved with your own signature, and the AI has no way to
   add one. That rule is ours, not the chain's — so the promise we make is the cap. On-chain recipient lists work on Swig (we tested them); roadmap.
 - *Lost phone / new device?* → the passkey syncs via iCloud / Google, so a new phone or another browser just signs in. Otherwise
   each device has its own key and any device that owns the wallet lets a new one in: a QR from the wallet ("Add to phone") or a
   code from the new device ("I already have Lune"), both an on-chain `add_signer` that an owner signs. Keys never move between
   devices. Every device lost → social recovery, on the roadmap.
-- *Non-custodial really?* → we hold only the capped AI key and a fee payer; neither can move more than your on-chain daily limit.
+- *Non-custodial really?* → we hold only the capped AI key and a fee payer; neither can pay anyone more than your on-chain daily limit.
 - *Business model?* → small fee on payments/swaps/merchant bookings; premium tiers (higher limits, business).
 - *Unit economics?* → account created only after first deposit; ~cents per tx, gas sponsored.
 - *Competition?* → Privy/Turnkey/AgentKit are dev infra; we're the consumer product. Phantom has no AI allowance layer.
@@ -572,7 +637,7 @@ Minimum viable demo (≈18–22h) must exist by **Sat night**.
 - *Where does market data come from?* → Jupiter prices, Helius on-chain data, cited news sources; every number comes from a tool, not the model.
 - *Paper or real swaps?* → real transactions with real SPL tokens on devnet, priced at Jupiter's mainnet quote; the tokens are our test tokens (tSOL), our bank is the other side (§6b). Never call them SOL.
 - *How does Lune make money?* → 0.1% on swaps, taken on-chain in the same transaction, shown before you sign. On mainnet it is Jupiter's platform fee (§6b). Gas is on us.
-- *Why can't the AI sell my SOL?* → its on-chain cap is in dollars, one number. Selling takes your tap; that is what keeps "the most it can move is your daily limit" true.
+- *The AI can sell my SOL. Can a thief with its key?* → not to himself. On-chain the key may send SOL, BTC and ETH to one token account, Lune's swap counterparty; to any other address the chain answers `3006` (we show the failed transaction). Worst case you are sold out or your tokens sit with Lune, never with the attacker.
 
 ## 18. Risks & verify list
 
@@ -593,7 +658,7 @@ Minimum viable demo (≈18–22h) must exist by **Sat night**.
 | Cron misses a run / double-runs | Idempotency key `rule_id:period`; the activity feed and the rule's runs show what actually ran |
 | Scope creep (bigger now) | Cut order §14; feature freeze Sun 10:00 |
 
-**Verified:** Swig recurring limit (the cap) incl. stolen-key attempts, ed25519 + secp256r1 owners, passkey-signed allowance change on devnet (§6). On-chain destination allowlists also work — not used.
+**Verified:** Swig recurring limit (the cap) incl. stolen-key attempts, ed25519 + secp256r1 owners, passkey-signed allowance change on devnet (§6). On-chain destination limits: used for what the AI may sell (the bank only); as a recipient allowlist for payments — works, not used.
 **Verify (marked uncertain):** real-browser passkey assertion against Swig · Swig mainnet build behaves like devnet · Swig audit status · Phantom has no AI-permission layer ·
 Shortcuts import-question flow on current iOS · OpenRouter web search plugin (cost, works with our model/providers) ·
 Jupiter Price API history endpoint + free limits · smart account executing Jupiter swap instructions (mainnet) ·

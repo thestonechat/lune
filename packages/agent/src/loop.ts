@@ -5,6 +5,9 @@
  *   unanswered tool calls → run them (each result stored as it completes)
  *   otherwise             → SAFE POINT: hand over user messages that arrived meanwhile, then call the model or finish
  *
+ * A run with a rule's message in it (the daily brief) only reads: it gets no acting tools (transcript.ts `toolsFor`)
+ * and takes no further messages, so what the user writes meanwhile is answered by the next run, which can act.
+ *
  * So a run survives its driver: after a crash or a serverless timeout any instance takes the lease over and
  * continues from the transcript. Stop (interrupt) aborts the model stream, answers open tool calls with
  * "Interrupted" and ends the run; messages still waiting then start the next run.
@@ -36,7 +39,7 @@ import {
 } from "./store";
 import { tools as allTools } from "./tools";
 import { type AgentTool, executeTool, INTERRUPTED, prepareCall, wireTools } from "./tools/registry";
-import { determineStep, type ToolCall, toWire, type TranscriptMessage, turnsSinceUser } from "./transcript";
+import { determineStep, ruleDriven, type ToolCall, toolsFor, toWire, type TranscriptMessage, turnsSinceUser } from "./transcript";
 import { wallet as defaultWallet, type WalletProvider } from "./wallet";
 
 /** What a run works with. Tests and other surfaces pass their own. */
@@ -151,7 +154,7 @@ async function runSteps(context: RunContext): Promise<RunEnd> {
     if (stop.aborted) return interrupted(answer);
 
     // Safe point: no tool call is open, so user messages that arrived meanwhile can join the transcript.
-    const delivered = await deliverUserMessages(run);
+    const delivered = ruleDriven(transcript, run.id) ? [] : await deliverUserMessages(run);
     if (delivered.length > 0) {
       for (const messageSeq of delivered) sink.emit({ type: "user_message_delivered", messageSeq });
       continue;
@@ -165,7 +168,7 @@ async function runSteps(context: RunContext): Promise<RunEnd> {
     const messages = toWire(systemPrompt({ user, now: new Date(), approvals, summary }), transcript, run.id);
     const turn = await chatCompletion({
       messages,
-      tools: wireTools(deps.tools),
+      tools: wireTools(toolsFor(transcript, run.id, deps.tools)),
       signal: stop,
       onText: (delta) => sink.emit({ type: "text_delta", messageId, delta }),
       onReasoning: (delta) => sink.emit({ type: "reasoning_delta", delta }),
@@ -217,7 +220,9 @@ async function runTools(context: RunContext, calls: readonly ToolCall[], transcr
   const { run, sink, stop, deps } = context;
   const overBudget = turnsSinceUser(transcript) > MAX_TOOL_TURNS;
   const toolOutputs = transcript.flatMap((message) => (message.role === "tool" ? [message.content] : []));
-  const batch = calls.map((call) => ({ call, prepared: prepareCall(deps.tools, call) }));
+  const userTexts = transcript.flatMap((message) => (message.role === "user" ? [message.content, message.context?.selection ?? ""] : []));
+  const tools = toolsFor(transcript, run.id, deps.tools);
+  const batch = calls.map((call) => ({ call, prepared: prepareCall(tools, call) }));
 
   const answer = async ({ call, prepared }: (typeof batch)[number]): Promise<void> => {
     if (overBudget) return appendToolResult(run, call, TOOL_BUDGET_SPENT);
@@ -237,6 +242,8 @@ async function runTools(context: RunContext, calls: readonly ToolCall[], transcr
         toolCallId: call.id,
         wallet: deps.wallet,
         toolOutputs,
+        userTexts,
+        approvals: () => loadApprovals(run.conversationId),
         show: (widget, id) => sink.emit({ type: "widget", widgetId: id ?? `${call.id}:${widgets++}`, widget }),
         requestApproval: (approval) => sink.emit({ type: "approval_required", approval }),
       },

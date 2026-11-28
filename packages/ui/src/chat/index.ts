@@ -7,6 +7,7 @@ export { isRiskyApproval } from "./approvalRisk";
 export { InfoTip } from "./InfoTip";
 export { NewsWidget, SourcesWidget } from "./NewsWidgets";
 export { PriceChartWidget } from "./PriceChartWidget";
+export { type ChartPoint, type ChartTone, PriceChart } from "./PriceChart";
 export { Amount, Card, Meter, Pill, type PillTone } from "./primitives";
 export { SimulationWidget, SwapQuoteWidget } from "./SimulationWidgets";
 export { TokenWidget } from "./TokenWidget";

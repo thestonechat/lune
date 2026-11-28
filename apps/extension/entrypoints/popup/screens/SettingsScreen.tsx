@@ -8,6 +8,7 @@ import { useSettings } from '@/hooks/useSettings';
 import { useLock, useVaultStatus } from '@/hooks/useVault';
 import { AUTO_LOCK_OPTIONS, type ThemeSetting } from '@/lib/settings';
 import { useRouter } from '../router';
+import { TouchIdSetting } from './settings/TouchIdSetting';
 import { SegmentedControl, type SegmentOption } from '@/components/ui/SegmentedControl';
 
 const LOCK_OPTIONS: SegmentOption<number>[] = AUTO_LOCK_OPTIONS.map((minutes) => ({ value: minutes, label: `${minutes} min` }));
@@ -70,6 +71,7 @@ export function SettingsScreen() {
           <Field label="Lock after">
             <SegmentedControl label="Lock after" options={LOCK_OPTIONS} value={settings.autoLockMinutes} onChange={(autoLockMinutes) => update({ autoLockMinutes })} />
           </Field>
+          <TouchIdSetting />
           <Button variant="secondary" block loading={lock.isPending} icon={<Lock className="size-4" />} onClick={() => lock.mutate()}>
             Lock now
           </Button>

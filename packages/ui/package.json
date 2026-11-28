@@ -12,7 +12,9 @@
     "./wallet.css": {
       "style": "./src/wallet/wallet.css",
       "default": "./src/wallet/wallet.css"
-    }
+    },
+    "./brand": "./src/brand/index.tsx",
+    "./focus": "./src/focus.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit"

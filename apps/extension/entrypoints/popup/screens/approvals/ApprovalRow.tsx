@@ -4,6 +4,7 @@ import type { Tone } from '@/components/ui/Badge';
 import { cn } from '@/components/ui/cn';
 import { APPROVAL_ICON, APPROVAL_STATUS, approvalAmount, approvalStatusLabel, approvalSuspicious, approvalTitle } from '@/components/wallet/approvalMeta';
 import { formatCountdown, formatMoney, formatRelativeTime } from '@/lib/format';
+import { useBaseMint } from '@/hooks/useAllowance';
 
 const TILE: Record<Tone, string> = {
   neutral: 'bg-surface-2 text-muted',
@@ -30,6 +31,7 @@ function Subtitle({ approval, suspicious }: { approval: Approval; suspicious: bo
 /** One approval in the list. Pending rows count down; decided rows say how they ended through the icon tone. */
 export function ApprovalRow({ approval, now, onOpen }: { approval: Approval; now: number; onOpen: () => void }) {
   const suspicious = approvalSuspicious(approval);
+  const base = useBaseMint();
   const pending = approval.status === 'pending';
   const Icon = suspicious && pending ? ShieldAlert : APPROVAL_ICON[approval.payload.kind];
   const tone: Tone = suspicious && pending ? 'danger' : APPROVAL_STATUS[approval.status].tone;
@@ -48,7 +50,7 @@ export function ApprovalRow({ approval, now, onOpen }: { approval: Approval; now
         <Icon />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-sm leading-5 font-medium text-ink">{approvalTitle(approval.payload)}</span>
+        <span className="block truncate text-sm leading-5 font-medium text-ink">{approvalTitle(approval.payload, base)}</span>
         <span className="block truncate text-[13px] leading-5 text-muted">
           <Subtitle approval={approval} suspicious={suspicious} />
         </span>

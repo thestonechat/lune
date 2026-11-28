@@ -12,7 +12,7 @@ import { MessageError } from '@/lib/messaging';
 import { clearCache } from '@/lib/query-cache';
 import * as vault from '@/lib/vault/vault';
 import { deviceSigner, reauthenticate, signApproval, signPrepared } from './owner';
-import { proveDeviceKey } from './session';
+import { proveDeviceKey, settingUp } from './session';
 
 const JOIN_KEY = 'lune:join';
 
@@ -25,13 +25,20 @@ async function readJoin(): Promise<JoinCreated | null> {
   return ((await browser.storage.session.get(JOIN_KEY))[JOIN_KEY] as JoinCreated | undefined) ?? null;
 }
 
+/** A join request is waiting: this key's session will come from the owner's approval. */
+export const joinPending = async (): Promise<boolean> => (await readJoin()) !== null;
+
 /**
  * New browser: with `password`, creates the device key (or unlocks the one made by an earlier attempt); without it
  * (a fresh code after expiry), Lune must already be unlocked. Then asks to join.
  */
-export async function startJoin(label: string, password?: string): Promise<JoinStarted> {
+export function startJoin(label: string, password?: string): Promise<JoinStarted> {
+  return settingUp(requestJoin(label, password), () => null);
+}
+
+async function requestJoin(label: string, password?: string): Promise<JoinStarted> {
   if (password !== undefined) {
-    if (await vault.exists()) await vault.unlock(password);
+    if (await vault.exists()) await vault.unlock({ password });
     else {
       await vault.create(password);
       await Promise.all([writeToken(null), clearCache()]);
@@ -98,8 +105,8 @@ export async function leaveJoin(): Promise<void> {
  * Owner device: accept the code and sign in one step — the server answers with what to sign, which is checked
  * against the key it showed before anything is signed.
  */
-export async function approveJoin(code: string, password: string): Promise<Approval> {
-  await reauthenticate(password);
+export async function approveJoin(code: string, proof: vault.OwnerProof): Promise<Approval> {
+  await reauthenticate(proof);
   const accepted = await api.acceptJoin(code, { signer: await deviceSigner() });
   const { approval } = accepted;
   if (approval.payload.kind !== 'add_signer' || approval.payload.publicKey !== accepted.device.publicKey) {

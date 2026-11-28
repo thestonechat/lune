@@ -6,8 +6,9 @@
  *
  * Covers: onboarding with a device key and with a passkey, sign-in with both, wallet / allowance / activity,
  * contacts with owner confirmation, the AI's side (pay, swap, ask for a rule: apps/web/src/server/scripts/agent-smoke.ts
- * calls the agent's wallet as its tools do), approvals (prepare → sign → submit, reject), the rule runner, the
- * owner's own Send and Swap with each kind of key (balances and Lune's fee checked on the chain itself), pairing a
+ * calls the agent's wallet as its tools do), approvals (prepare → sign → submit, reject), the rule runner (a rule
+ * that buys, one that sells), the owner's own Send and Swap with each kind of key, any token for any other
+ * (balances and Lune's fee checked on the chain itself), pairing a
  * phone, the stolen-AI-key demo, "I already have Lune": a new extension and a new phone each ask to join a wallet
  * (let in, rejected, expired, replayed, limited), and the daily brief: a rule whose run is the agent itself, writing
  * into the chat (the one step that needs the model: OPENROUTER_API_KEY). Creates two wallets; prints what the run
@@ -50,8 +51,8 @@ import type {
   SwapToken,
   WalletOverview,
 } from "../src/contracts";
-import { formatJoinCode, ownerConfirmationMessage, parseUnits, UNNAMED_OWNER } from "../src/contracts";
-import { chainContext, DEVNET_TREASURY, getBalance } from "../src/solana";
+import { formatJoinCode, formatUnits, ownerConfirmationMessage, parseUnits, TIMEZONE_HEADER, UNNAMED_OWNER } from "../src/contracts";
+import { chainContext, DEVNET_TREASURY, getBalance, sendTokens } from "../src/solana";
 import { asSolanaAddress } from "../src/types";
 
 const origin = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000");
@@ -60,11 +61,11 @@ const sha256 = (data: Uint8Array | string) => createHash("sha256").update(data).
 
 // ── HTTP ─────────────────────────────────────────────────────────────────────
 
-type Options = { token?: string; body?: unknown };
-async function call(method: string, path: string, { token, body }: Options = {}): Promise<{ status: number; data: unknown }> {
+type Options = { token?: string; body?: unknown; timezone?: string };
+async function call(method: string, path: string, { token, body, timezone }: Options = {}): Promise<{ status: number; data: unknown }> {
   const response = await fetch(base + path, {
     method,
-    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
+    headers: { ...(token ? { authorization: `Bearer ${token}` } : {}), ...(timezone ? { [TIMEZONE_HEADER]: timezone } : {}), ...(body === undefined ? {} : { "content-type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   const text = await response.text();
@@ -205,8 +206,10 @@ step("1. Extension onboarding (device key)");
 await refuses(401, "no session", "GET", "/api/me");
 await refuses(400, "malformed onboarding body", "POST", "/api/onboarding", { body: { displayName: "" } });
 const device = newDevice();
-const onboarded = await ok<OnboardingResponse>("POST", "/api/onboarding", { body: { displayName: "Smoke Test", owner: { type: "device", publicKey: device.publicKey }, label: "Arc extension" } });
+const onboarded = await ok<OnboardingResponse>("POST", "/api/onboarding", { timezone: "Europe/Berlin", body: { displayName: "Smoke Test", owner: { type: "device", publicKey: device.publicKey }, label: "Arc extension" } });
 const extension = onboarded.session.token;
+const clock = async () => (await sql`select timezone from users where id = ${onboarded.me.user.id}`)[0]?.timezone;
+check((await clock()) === "Europe/Berlin", "the user's clock is the device's (Europe/Berlin), not the default");
 check(onboarded.session.session.kind === "extension", "session of kind extension");
 check(onboarded.me.wallet.status === "active" && onboarded.me.signers.length === 2, `wallet ${onboarded.me.wallet.vaultAddress} with owner + AI key`);
 check(onboarded.approval.payload.kind === "update_allowance" && onboarded.approval.status === "pending", "default allowance approval is pending");
@@ -254,6 +257,9 @@ const stranger = Keypair.generate().publicKey.toBase58();
 // The chat the AI is asked from: what it leaves for the owner is tied to this run.
 const [conversation] = await sql`insert into conversations (user_id, channel) values (${me.user.id}, 'chat') returning id`;
 const [run] = await sql`insert into agent_runs (conversation_id, user_id, input_text, model, status) values (${conversation.id}, ${me.user.id}, 'smoke test', 'none', 'completed') returning id`;
+const vault = me.wallet.vaultAddress;
+const tjup = (await ok<SwapToken[]>("GET", "/api/swap/tokens", { token: extension })).find((entry) => entry.token.symbol === "tJUP")?.token.mint;
+check(tjup && (await sendTokens(ctx, ctx.feePayer, asSolanaAddress(vault), asSolanaAddress(tjup), 2_000_000n)).status === "confirmed", "2 tJUP arrive from the bank: a token the AI's role does not name");
 const agent = Bun.spawn(["bun", "--env-file=../../.env", "src/server/scripts/agent-smoke.ts", me.user.id, conversation.id, saved.contact.id, mom, stranger], { cwd: webApp, stdout: "inherit", stderr: "inherit" });
 check((await agent.exited) === 0, "the agent's wallet did what the policy says");
 
@@ -269,7 +275,7 @@ const swapAsked = (selling: string) => {
   if (found?.payload.kind !== "swap") throw new Error(`FAILED: no pending swap that sells ${selling}`);
   return { id: found.id, ...found.payload };
 };
-check(pending.length === 6 && pending.every((approval) => approval.requestedVia === "chat"), "six requests from the chat wait: two payments, a sale, a buy, two rules");
+check(pending.length === 7 && pending.every((approval) => approval.requestedVia === "chat"), "seven requests from the chat wait: two payments, a sale, a buy, three rules");
 const ruleAsked = (kind: Rule["params"]["kind"]) => {
   const found = pending.find((approval) => approval.payload.kind === "create_rule" && approval.payload.params.kind === kind);
   if (!found) throw new Error(`FAILED: no pending ${kind} rule`);
@@ -283,21 +289,21 @@ check(paid.status === "executed" && paid.signature, `100 tUSD paid with the owne
 const [told] = await sql`select run_id from agent_events where conversation_id = ${conversation.id} and type = 'approval_updated' and payload->'approval'->>'id' = ${payment.id} and payload->'approval'->>'status' = 'executed'`;
 check(told?.run_id === run.id, "the chat that asked is told: approval_updated, executed");
 check((await ok<Approval>("POST", `/api/approvals/${asked("payment", stranger).id}/reject`, { token: extension })).status === "rejected", "payment to the stranger rejected");
-const vault = me.wallet.vaultAddress;
-const sale = swapAsked("tSOL");
-const [tsol, usd] = [sale.sell.token.mint, sale.buy.token.mint];
-const beforeSale = await Promise.all([onChain(vault, tsol), onChain(vault, usd), onChain(treasury, tsol)]);
+const buy = swapAsked("tUSD");
+const [usd, tsol] = [buy.sell.token.mint, buy.buy.token.mint];
+check((await onChain(vault, tsol)) === 0n, "on-chain: the tSOL the AI key bought is gone again, sold by the AI key alone");
+const sale = swapAsked("tJUP");
+const beforeSale = await Promise.all([onChain(vault, tjup), onChain(vault, usd), onChain(treasury, tjup)]);
 const soldBack = await approve(extension, sale.id, device);
 check(soldBack.status === "executed" && soldBack.signature, `the sale the AI key may not make, signed by the owner: ${soldBack.explorerUrl}`);
 const saleFee = BigInt(sale.fee?.amount ?? 0);
 check(
   saleFee === feeOn(sale.sell.amount) &&
-    (await onChain(vault, tsol)) === beforeSale[0] - BigInt(sale.sell.amount) &&
+    (await onChain(vault, tjup)) === beforeSale[0] - BigInt(sale.sell.amount) &&
     (await onChain(vault, usd)) === beforeSale[1] + BigInt(sale.buy.amount) &&
-    (await onChain(treasury, tsol)) >= beforeSale[2] + saleFee,
-  "on-chain: the tSOL left the vault, the quoted tUSD arrived, Lune's fee (in tSOL) is in the treasury",
+    (await onChain(treasury, tjup)) >= beforeSale[2] + saleFee,
+  "on-chain: the tJUP left the vault, the quoted tUSD arrived, Lune's fee (in tJUP) is in the treasury",
 );
-const buy = swapAsked("tUSD");
 const swapped = await approve(extension, buy.id, device);
 check(swapped.status === "executed" && swapped.signature, `buy over the limit, signed by the owner: ${swapped.explorerUrl}`);
 const holdings = (await ok<WalletOverview>("GET", "/api/wallet", { token: extension })).portfolio.holdings;
@@ -332,7 +338,25 @@ check(
 );
 const [recorded] = await ok<RuleRun[]>("GET", "/api/rules/runs", { token: extension });
 check(recorded?.ruleId === rule.id && recorded.status === "ok" && recorded.explorerUrl, `the run is on record: ${recorded?.explorerUrl}`);
-check(!(await cron()).runs.some((entry) => entry.ruleId === rule.id), "a second pass does not run it again");
+// A rule that sells: its price is long reached, so the next pass carries it out. Nobody is asked: tSOL is the AI key's to sell.
+check((await approve(extension, ruleAsked("price_trigger").id, device)).status === "executed", "the rule that sells confirmed by the owner");
+const takeProfit = (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.params.kind === "price_trigger");
+check(takeProfit?.status === "active", `rule "${takeProfit?.name}" is active`);
+const beforeTrigger = await Promise.all([onChain(vault, tsol), onChain(vault, usd)]);
+const secondPass = await cron();
+check(!secondPass.runs.some((entry) => entry.ruleId === rule.id), "a second pass does not run it again");
+const sellRun = secondPass.runs.find((entry) => entry.ruleId === takeProfit.id);
+check(sellRun?.status === "ok" && sellRun.summary.startsWith("Sold "), `…and it runs the rule that sells: ${sellRun?.summary}`);
+const [sellRecorded] = await ok<RuleRun[]>("GET", "/api/rules/runs", { token: extension });
+check(
+  sellRecorded?.ruleId === takeProfit.id &&
+    sellRecorded.explorerUrl &&
+    (await onChain(vault, tsol)) < beforeTrigger[0] &&
+    (await onChain(vault, usd)) > beforeTrigger[1] &&
+    (await ok<Allowance | null>("GET", "/api/allowance", { token: extension }))?.remaining === tusd(28) &&
+    (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === takeProfit.id)?.status === "ended",
+  `on-chain: tSOL left the vault for tUSD, signed by the AI key with nobody asked; the allowance is where it was and the rule has ended: ${sellRecorded?.explorerUrl}`,
+);
 const scheduled = (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === rule.id);
 check(scheduled?.runCount === 1 && scheduled.nextRunAt && Date.parse(scheduled.nextRunAt) > Date.now(), "the rule is due again in an hour");
 check((await ok<Rule>("POST", `/api/rules/${rule.id}/pause`, { token: extension })).status === "paused", "rule paused");
@@ -349,7 +373,7 @@ check(
 );
 check(BigInt(tradable.find((entry) => entry.token.mint === tsol)?.amount ?? 0) === (await onChain(vault, tsol)), "…and with what the wallet holds of it (Receive shows the same list and the vault address)");
 await refuses(400, "a quote for a token the wallet does not know", "POST", "/api/swap/quote", { token: extension, body: { inputMint: usd, outputMint: stranger, amount: tusd(20) } });
-await refuses(400, "a quote between two test tokens (one side is always tUSD)", "POST", "/api/swap/quote", { token: extension, body: { inputMint: tsol, outputMint: tbtc, amount: "1000000" } });
+await refuses(400, "a quote of a token for itself", "POST", "/api/swap/quote", { token: extension, body: { inputMint: tsol, outputMint: tsol, amount: "1000000" } });
 await refuses(400, "a swap without a quote", "POST", "/api/swap", { token: extension, body: { quoteId: "nope" } });
 const tooMuch = await ok<SwapQuote>("POST", "/api/swap/quote", { token: extension, body: { inputMint: usd, outputMint: tbtc, amount: tusd(5000) } });
 check(!tooMuch.simulation.ok && tooMuch.simulation.warnings.some((warning) => warning.code === "would_fail"), "a quote for more than the wallet holds says that it would fail");
@@ -409,6 +433,23 @@ await refuses(400, "sending more than the wallet holds", "POST", "/api/send", { 
 await refuses(400, "sending to the wallet's own address", "POST", "/api/send", { token: extension, body: { to: { address: vault }, mint: usd, amount: tusd(1) } });
 await refuses(400, "sending a token the wallet does not know", "POST", "/api/send", { token: extension, body: { to: { address: friend }, mint: stranger, amount: "1" } });
 await refuses(400, "sending to a contact that is not there", "POST", "/api/send", { token: extension, body: { to: { contactId: crypto.randomUUID() }, mint: usd, amount: tusd(1) } });
+// Any token for any other: a tenth of the tSOL for tETH, the dollar token on neither side.
+const teth = tradable.find((entry) => entry.token.symbol === "tETH")?.token.mint;
+check(teth, "tETH is on the swap list");
+const worth = ({ token, amount }: SwapQuote["sell"]) => Number(formatUnits(amount, token.decimals)) * (tradable.find((entry) => entry.token.mint === token.mint)?.priceUsd ?? 0);
+const beforeCross = await Promise.all([onChain(vault, tsol), onChain(vault, teth), onChain(treasury, tsol)]);
+const cross = await requestSwap(extension, tsol, teth, String(beforeCross[0] / 10n));
+const crossFee = feeOn(cross.quote.sell.amount);
+check(
+  cross.quote.fee.token.mint === tsol && cross.quote.fee.amount === crossFee.toString() && cross.quote.simulation.ok && cross.approval.simulation?.ok && Math.abs(worth(cross.quote.buy) / worth(cross.quote.sell) - 1) < 0.03,
+  `quote for a pair without the dollar token: ${formatUnits(cross.quote.sell.amount, 9)} tSOL → ${formatUnits(cross.quote.buy.amount, cross.quote.buy.token.decimals)} tETH, worth the same within 3% at the two market prices, the fee in tSOL, ${cross.quote.route}`,
+);
+const crossed = await approve(extension, cross.approval.id, device);
+check(crossed.status === "executed" && crossed.signature, `tSOL swapped for tETH, one transaction: ${crossed.explorerUrl}`);
+check(
+  (await onChain(vault, tsol)) === beforeCross[0] - BigInt(cross.quote.sell.amount) && (await onChain(vault, teth)) === beforeCross[1] + BigInt(cross.quote.buy.amount) && (await onChain(treasury, tsol)) >= beforeCross[2] + crossFee,
+  "on-chain: the tSOL left the vault, exactly the quoted tETH arrived, Lune's fee (in tSOL) is in the treasury",
+);
 
 step("8. Pairing: the phone's passkey becomes a second owner");
 const pairing = await ok<PairingCreated>("POST", "/api/pairing", { token: extension });
@@ -461,34 +502,36 @@ check(!(await ok<Contact[]>("GET", "/api/contacts", { token: web })).some((conta
 step("10. Stolen AI key: the whole balance, then the other tokens, straight to the chain");
 const attack = Bun.spawn(["bun", "--env-file=../../.env", "src/server/scripts/compromised-agent.ts", me.wallet.vaultAddress], { cwd: webApp, stdout: "pipe", stderr: "inherit" });
 const attackOutput = await new Response(attack.stdout).text();
-check((await attack.exited) === 0 && attackOutput.split("Blocked by the chain").length === 3, "attack script ran: the tUSD and the tSOL transfers were both refused");
+check((await attack.exited) === 0 && attackOutput.split("Blocked by the chain").length === 4, "attack script ran: the transfers of the tUSD, the tSOL and the tETH to the attacker were all refused");
 console.log(attackOutput.split("\n").filter((line) => /Refused transaction|Blocked/.test(line)).map((line) => `       ${line}`).join("\n"));
 const activity = await ok<ActivityPage>("GET", "/api/activity", { token: extension });
 const blocked = activity.items.find((item) => item.type === "blocked" && item.reason === "limit_exceeded" && !item.injectionSuspected);
 check(blocked?.type === "blocked" && blocked.blockedBy === "chain" && blocked.amount?.token.mint === usd && blocked.signature, "activity shows the attempt on the balance as blocked by the chain's daily limit, with amount and transaction");
 const untouchable = activity.items.find((item) => item.type === "blocked" && item.amount?.token.mint === tsol);
-check(untouchable?.type === "blocked" && untouchable.blockedBy === "chain" && untouchable.reason === "other" && untouchable.signature, `…and the attempt on the tSOL, which the AI key cannot move at all: ${untouchable?.explorerUrl}`);
+check(untouchable?.type === "blocked" && untouchable.blockedBy === "chain" && untouchable.reason === "other" && untouchable.signature, `…and the attempt on the tSOL, which the AI key can hand to the bank and to nobody else: ${untouchable?.explorerUrl}`);
 check(activity.items.some((item) => item.type === "blocked" && item.counterparty?.address === stranger && item.injectionSuspected), "activity shows the AI's payment to the stranger as blocked by the chain");
 check(activity.items.some((item) => item.type === "payment" && item.direction === "outgoing" && item.signer === "ai_agent" && item.counterparty.name === "Mom"), "activity shows the AI's payment to Mom");
 check(activity.items.some((item) => item.type === "payment" && item.direction === "outgoing" && item.signer === "owner" && item.counterparty.name === "Mom"), "activity shows the owner's payment to Mom");
 check(activity.items.some((item) => item.type === "payment" && item.direction === "incoming" && item.signer === "server"), "activity shows the demo grant");
 const swaps = activity.items.flatMap((item) => (item.type === "swap" ? [item] : []));
 check(
-  swaps.length === 5 && swaps.every((item) => item.status === "confirmed") && swaps.filter((item) => item.signer === "ai_agent").length === 1 && swaps.filter((item) => item.signer === "owner" && item.sold.token.mint === tsol).length === 2,
-  "activity shows the five swaps, each with both of its sides: one by the AI key, four signed by the owner, two of them sales",
+  swaps.length === 8 && swaps.every((item) => item.status === "confirmed") && swaps.filter((item) => item.signer === "ai_agent").length === 3 && swaps.filter((item) => item.sold.token.mint !== usd && item.bought.token.mint !== usd).length === 2,
+  "activity shows the eight swaps, each with both of its sides: three by the AI key, five signed by the owner, two of them without the dollar token",
 );
 check(activity.items.some((item) => item.type === "payment" && item.signer === "owner" && item.amount.token.mint === tbtc && item.counterparty.address === friend), "activity shows the tBTC that was sent, though it never touched the main token");
-const ruleRun = activity.items.find((item) => item.type === "rule_run");
-check(ruleRun?.type === "rule_run" && ruleRun.rule.id === rule.id && ruleRun.signer === "ai_agent" && ruleRun.changes.length === 2, `activity shows the rule's run: ${ruleRun?.type === "rule_run" ? ruleRun.summary : ""}`);
+const ruleRun = activity.items.find((item) => item.type === "rule_run" && item.rule.id === rule.id);
+check(ruleRun?.type === "rule_run" && ruleRun.signer === "ai_agent" && ruleRun.changes.length === 2, `activity shows the rule's run: ${ruleRun?.type === "rule_run" ? ruleRun.summary : ""}`);
 check((await ok<ActivityPage["items"][number]>("GET", `/api/activity/${blocked.id}`, { token: extension })).id === blocked.id, "activity item readable by id");
 
 step("11. Sign-in with each key, sessions");
 const deviceLogin = await deviceProof(device);
-const again = await ok<SessionToken>("POST", "/api/auth/device", { body: deviceLogin });
+const again = await ok<SessionToken>("POST", "/api/auth/device", { body: deviceLogin, timezone: "Mars/Olympus_Mons" });
+check((await clock()) === "Europe/Berlin", "a zone that does not exist is ignored: the clock stays as it was");
 check(again.session.kind === "extension", "device key signs in");
 await refuses(410, "login challenge reused", "POST", "/api/auth/device", { body: deviceLogin });
 const login = await ok<{ options: PublicKeyCredentialRequestOptionsJSON }>("POST", "/api/auth/passkey/options");
-check((await ok<SessionToken>("POST", "/api/auth/passkey", { body: { assertion: phone.assert(login.options.challenge) } })).session.kind === "web", "passkey signs in");
+check((await ok<SessionToken>("POST", "/api/auth/passkey", { timezone: "Asia/Tokyo", body: { assertion: phone.assert(login.options.challenge) } })).session.kind === "web", "passkey signs in");
+check((await clock()) === "Asia/Tokyo", "signing in from a device in another zone moves the user's clock (Asia/Tokyo)");
 check((await ok<Session[]>("GET", "/api/sessions", { token: extension })).length === 4, "four live sessions");
 await ok<null>("DELETE", `/api/sessions/${again.session.id}`, { token: extension });
 await refuses(401, "revoked session", "GET", "/api/me", { token: again.token });

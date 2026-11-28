@@ -4,10 +4,11 @@ import { useEffect, useId, useRef, type HTMLAttributes, type ReactNode } from 'r
 import { OrbitMark } from '@/components/ui/Brand';
 import { IconButton } from '@/components/ui/IconButton';
 import { fast, spring } from '@/lib/motion';
-import { SAVE_LAYOUT_ID } from './SelectionChip';
 import { useFloatingPosition } from './useFloatingPosition';
 
 export const CARD_WIDTH = 320;
+
+export type CloseReason = 'outside';
 const EXPECTED_HEIGHT = 340;
 
 type AutoCloseHandlers = Pick<HTMLAttributes<HTMLDivElement>, 'onPointerMove' | 'onPointerLeave' | 'onFocus' | 'onBlur'>;
@@ -16,13 +17,16 @@ interface CardShellProps extends AutoCloseHandlers {
   range: Range | null;
   /** Our UI root (shadow host) — presses inside it are not "outside". */
   host: Node | null;
-  onClose: () => void;
+  /** `outside` = the user pressed somewhere in the page (they moved on). */
+  onClose: (reason?: CloseReason) => void;
   /** False while a save is in flight: Escape and outside presses are ignored so the result isn't lost. */
   closable: boolean;
   /** Changes when the content swaps; focus then moves to `[data-autofocus]` (or the card itself). */
   focusKey: string;
   /** Grow out of the chip (shared layout) instead of popping in. */
   fromChip: boolean;
+  /** Shared-layout id of the chip it grows out of (`saveLayoutId`). */
+  layoutId: string;
   children: ReactNode;
 }
 
@@ -30,7 +34,7 @@ interface CardShellProps extends AutoCloseHandlers {
  * The floating card: grows out of the chip (shared layout), anchored to the selection, non-modal dialog semantics,
  * Escape / outside press closes, focus moves in on open and goes back to the page on close.
  */
-export function CardShell({ range, host, onClose, closable, focusKey, fromChip, children, ...rest }: CardShellProps) {
+export function CardShell({ range, host, onClose, closable, focusKey, fromChip, layoutId, children, ...rest }: CardShellProps) {
   const titleId = useId();
   const ref = useRef<HTMLDivElement>(null);
   const { style } = useFloatingPosition(range, { width: CARD_WIDTH, height: EXPECTED_HEIGHT });
@@ -53,7 +57,7 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
   useEffect(() => {
     if (!closable) return;
     const onPointerDown = (event: PointerEvent) => {
-      if (!host || !event.composedPath().includes(host)) onClose();
+      if (!host || !event.composedPath().includes(host)) onClose('outside');
     };
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') onClose();
@@ -69,7 +73,7 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
   return (
     <motion.div
       ref={ref}
-      layoutId={SAVE_LAYOUT_ID}
+      layoutId={layoutId}
       // Re-measure only when the content swaps — scroll-driven moves must track the selection, not spring after it.
       layoutDependency={focusKey}
       role="dialog"
@@ -82,7 +86,7 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
           onClose();
         }
       }}
-      className="fixed grid content-start overflow-y-auto overscroll-contain border font-sans antialiased border-line bg-surface text-ink shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)] outline-none scrollbar-thin"
+      className="fixed grid grid-cols-1 content-start overflow-x-hidden overflow-y-auto overscroll-contain border font-sans antialiased select-none border-line [&_input]:select-text bg-surface text-ink shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)] outline-none scrollbar-thin"
       style={{ ...style, width: CARD_WIDTH, maxWidth: 'calc(100vw - 16px)', borderRadius: 14 }}
       initial={fromChip ? false : { opacity: 0, scale: 0.92 }}
       animate={{ opacity: 1, scale: 1, transition: spring }}
@@ -90,13 +94,13 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
       transition={spring}
       {...rest}
     >
-      <motion.div layout layoutDependency={focusKey} className="grid gap-3 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { ...fast, delay: 0.06 } }}>
+      <motion.div layout layoutDependency={focusKey} className="grid min-w-0 grid-cols-1 gap-3 p-4" initial={{ opacity: 0 }} animate={{ opacity: 1, transition: { ...fast, delay: 0.06 } }}>
         <header className="-mt-1 -mr-2 flex items-center gap-2">
           <OrbitMark className="size-5 shrink-0 text-accent" />
           <h2 id={titleId} className="min-w-0 flex-1 text-[14px] leading-5 font-semibold">
             Save to Lune contacts
           </h2>
-          <IconButton label="Close" onClick={onClose} disabled={!closable}>
+          <IconButton label="Close" onClick={() => onClose()} disabled={!closable}>
             <X />
           </IconButton>
         </header>

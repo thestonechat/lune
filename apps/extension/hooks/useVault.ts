@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { send } from '@/lib/messaging';
 import { vaultKeys } from '@/lib/queries';
-import type { VaultStatus } from '@/lib/vault/vault';
+import type { OwnerProof, VaultStatus } from '@/lib/vault/vault';
 
 export { vaultKeys };
 
@@ -18,7 +18,7 @@ function useSetStatus() {
 
 export function useUnlock() {
   const setStatus = useSetStatus();
-  return useMutation({ mutationFn: (password: string) => send({ type: 'vault.unlock', password }), onSuccess: setStatus });
+  return useMutation({ mutationFn: (proof: OwnerProof) => send({ type: 'vault.unlock', proof }), onSuccess: setStatus });
 }
 
 export function useLock() {

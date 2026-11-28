@@ -5,7 +5,10 @@
  * Unlocked:  decrypted PKCS#8 in chrome.storage.session (memory-only, cleared on browser restart, not readable by
  *            content scripts) so the wallet survives service-worker restarts; a non-extractable CryptoKey is cached
  *            in this module. Both are wiped on lock(), on auto-lock, and when the record disappears.
+ * Touch ID:  optional second wrap of the same key (touchId.ts); an owner proof is the password or Touch ID's PRF output.
  * Auto-lock: unlocked state carries a deadline, extended by touch(); a chrome.alarms alarm enforces it.
+ * Grace:     after a confirmed contact save, more saves skip the confirmation for 5 minutes. It lives in the unlocked
+ *            session, so locking (by hand or auto-lock) ends it.
  * Ordering:  every state read/write runs through one serial queue, so a late touch() can never revive a locked session
  *            and a signature can never complete after lock().
  */
@@ -21,13 +24,15 @@ import {
   vaultRecordSchema,
   type VaultRecord,
 } from './crypto';
+import { openWithTouchId, readTouchId, removeTouchId, sealWithTouchId, TouchIdFailedError, writeTouchId, type TouchIdRequest } from './touchId';
 
 const RECORD_KEY = 'lune:vault';
 const SESSION_KEY = 'lune:vault-session';
 export const AUTO_LOCK_ALARM = 'lune:auto-lock';
 export const MIN_PASSWORD_LENGTH = 8;
+export const CONTACT_GRACE_MS = 5 * 60_000;
 
-const sessionSchema = z.object({ pkcs8: z.base64(), expiresAt: z.number() });
+const sessionSchema = z.object({ pkcs8: z.base64(), expiresAt: z.number(), contactGraceUntil: z.number().optional() });
 type Session = z.infer<typeof sessionSchema>;
 
 export interface VaultStatus {
@@ -38,7 +43,14 @@ export interface VaultStatus {
   publicKey: string | null;
   /** Epoch ms when auto-lock fires; null while locked. */
   expiresAt: number | null;
+  /** Touch ID can open the key (enrolled in Settings). */
+  touchId: boolean;
+  /** Epoch ms until which contact saves go through without asking; null when there is no grace. */
+  contactGraceUntil: number | null;
 }
+
+/** How the owner proves they are here: their password, or Touch ID's PRF output (base64) — both open the same key. */
+export type OwnerProof = { password: string } | { touchId: string };
 
 export class VaultLockedError extends Error {
   constructor() {
@@ -98,6 +110,14 @@ async function readSession(): Promise<Session | null> {
   return parsed.data;
 }
 
+/** Opens the owner key with either proof. */
+async function openKey(record: VaultRecord, proof: OwnerProof): Promise<Uint8Array<ArrayBuffer>> {
+  if ('password' in proof) return decryptVaultRecord(record, proof.password);
+  const touchId = await readTouchId();
+  if (touchId?.publicKey !== record.publicKey) throw new TouchIdFailedError();
+  return openWithTouchId(touchId, proof.touchId);
+}
+
 async function deadline(): Promise<number> {
   const { autoLockMinutes } = await getSettings();
   return Date.now() + autoLockMinutes * 60_000;
@@ -127,15 +147,16 @@ export function create(password: string): Promise<string> {
     const current = await readRecord();
     if (current.record || current.corrupt) throw new Error('A wallet already exists in this browser');
     const { record, pkcs8 } = await createVaultRecord(password);
+    await removeTouchId(); // a leftover from an earlier key would never open this one
     await browser.storage.local.set({ [RECORD_KEY]: record });
     await startSession(pkcs8);
     return record.publicKey;
   });
 }
 
-/** Throws WrongPasswordError on a bad password. */
-export function unlock(password: string): Promise<void> {
-  return serial(async () => startSession(await decryptVaultRecord(await requireRecord(), password)));
+/** Throws WrongPasswordError / TouchIdFailedError on a bad proof. */
+export function unlock(proof: OwnerProof): Promise<void> {
+  return serial(async () => startSession(await openKey(await requireRecord(), proof)));
 }
 
 /** Re-checks the password without changing lock state — required before high-risk owner signatures. */
@@ -143,10 +164,10 @@ export function verifyPassword(password: string): Promise<void> {
   return serial(async () => void (await decryptVaultRecord(await requireRecord(), password)));
 }
 
-/** Proves the owner is present: unlocks if locked, otherwise re-checks the password. One queue step, no gap. */
-export function reauthenticate(password: string): Promise<void> {
+/** Proves the owner is present: unlocks if locked, otherwise re-checks the proof. One queue step, no gap. */
+export function reauthenticate(proof: OwnerProof): Promise<void> {
   return serial(async () => {
-    const pkcs8 = await decryptVaultRecord(await requireRecord(), password);
+    const pkcs8 = await openKey(await requireRecord(), proof);
     if (!(await readSession())) await startSession(pkcs8);
   });
 }
@@ -162,8 +183,47 @@ export function lock(): Promise<void> {
 export function destroy(): Promise<void> {
   return serial(async () => {
     await lockNow();
-    await browser.storage.local.remove(RECORD_KEY);
+    await Promise.all([browser.storage.local.remove(RECORD_KEY), removeTouchId()]);
   });
+}
+
+/** Wraps the key for Touch ID too. The password proves the owner set it up; `prf` came from that credential. */
+export function enrollTouchId(password: string, credentialId: string, salt: string, prf: string): Promise<void> {
+  return serial(async () => {
+    const record = await requireRecord();
+    const pkcs8 = await decryptVaultRecord(record, password);
+    await writeTouchId(await sealWithTouchId(pkcs8, prf, { publicKey: record.publicKey, credentialId, salt }));
+    onChange();
+  });
+}
+
+export function disableTouchId(): Promise<void> {
+  return serial(async () => {
+    await removeTouchId();
+    onChange();
+  });
+}
+
+/** The credential and PRF input a page asks the authenticator with, or null when Touch ID is off. */
+export function touchIdRequest(): Promise<TouchIdRequest | null> {
+  return serial(async () => {
+    const [record, touchId] = await Promise.all([readRecord(), readTouchId()]);
+    return touchId && touchId.publicKey === record.record?.publicKey ? { credentialId: touchId.credentialId, salt: touchId.salt } : null;
+  });
+}
+
+/** After the owner confirmed a contact save: more saves go through without asking until the grace (or the session) ends. */
+export function startContactGrace(): Promise<void> {
+  return serial(async () => {
+    const session = await readSession();
+    if (!session) return;
+    await browser.storage.session.set({ [SESSION_KEY]: { ...session, contactGraceUntil: Date.now() + CONTACT_GRACE_MS } satisfies Session });
+    onChange();
+  });
+}
+
+export function contactGraceActive(): Promise<boolean> {
+  return serial(async () => ((await readSession())?.contactGraceUntil ?? 0) > Date.now());
 }
 
 export function isUnlocked(): Promise<boolean> {
@@ -199,12 +259,16 @@ export function status(): Promise<VaultStatus> {
   return serial(async () => {
     const state = await readRecord();
     const session = state.record ? await readSession() : null;
+    const grace = session?.contactGraceUntil ?? 0;
+    const touchId = await readTouchId();
     return {
       exists: state.record !== null || state.corrupt,
       corrupt: state.corrupt,
       unlocked: session !== null,
       publicKey: state.record?.publicKey ?? null,
       expiresAt: session?.expiresAt ?? null,
+      touchId: !!touchId && touchId.publicKey === state.record?.publicKey,
+      contactGraceUntil: grace > Date.now() ? grace : null,
     };
   });
 }
@@ -222,6 +286,7 @@ export function watchRecordRemoval(onRemoved: () => void): void {
   browser.storage.onChanged.addListener((changes, area) => {
     if (area === 'local' && RECORD_KEY in changes && changes[RECORD_KEY]?.newValue === undefined) {
       onRemoved();
+      removeTouchId().catch((error: unknown) => console.warn('Lune: Touch ID cleanup failed', error));
       lock().catch((error: unknown) => console.warn('Lune: lock after vault removal failed', error));
     }
   });

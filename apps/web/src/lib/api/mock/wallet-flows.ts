@@ -2,7 +2,7 @@
  * MOCK LAYER — Send and Swap (POST /api/send, /api/swap/tokens, /api/swap/quote, /api/swap) with the server's shapes.
  * Both create an approval the owner signs; `settleApproval` (actions.ts) moves the balances once it is signed.
  */
-import { formatUnits } from "@lune/core/contracts";
+import { formatUnits, type HistoryRange, type TokenHistory } from "@lune/core/contracts";
 import type { SwapQuote, SwapToken } from "@lune/ui/wallet";
 import type { ApiClient } from "../client";
 import { ApiError } from "../errors";
@@ -38,7 +38,32 @@ function withSimulation(approval: Approval, simulation: Approval["simulation"]) 
   return structuredClone(approval);
 }
 
-export const walletFlowsMock: Pick<ApiClient, "createSend" | "listSwapTokens" | "quoteSwap" | "createSwap"> = {
+const RANGE_MS: Record<HistoryRange, number> = { "1h": 3_600_000, "1d": 86_400_000, "1w": 7 * 86_400_000, "1m": 30 * 86_400_000 };
+
+/** A calm, repeatable walk that ends on the mock price (the dollar token stays flat). */
+function mockHistory(token: Token, range: HistoryRange): TokenHistory {
+  const now = Date.now();
+  const end = priceOf(token);
+  const wobble = token.symbol === "SOL" ? 0.04 : 0;
+  const seed = range.charCodeAt(1);
+  const points = Array.from({ length: 96 }, (_, i) => {
+    const k = 1 - i / 95;
+    const price = end * (1 + wobble * k * (Math.sin(i / 7 + seed) * 0.6 + Math.sin(i / 2.3 + seed * 3) * 0.25 - 0.3));
+    return { t: now - k * RANGE_MS[range], price };
+  });
+  const prices = points.map((p) => p.price);
+  const first = prices[0] ?? end;
+  return { range, points, change: (end / first - 1) * 100, high: Math.max(...prices), low: Math.min(...prices), priceUsd: end, change24hPct: token.symbol === "SOL" ? 2.4 : 0 };
+}
+
+export const walletFlowsMock: Pick<ApiClient, "createSend" | "listSwapTokens" | "quoteSwap" | "createSwap" | "getTokenHistory"> = {
+  async getTokenHistory(mint, range) {
+    await delay(300);
+    const token = tokenByMint(mint);
+    if (!token) throw new ApiError("not_found", "This token has no market price.");
+    return mockHistory(token, range);
+  },
+
   async createSend({ to, amount, mint, memo }) {
     await delay(500);
     const token = tokenByMint(mint);

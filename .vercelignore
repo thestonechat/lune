@@ -1,0 +1,10 @@
+# `vercel deploy` uploads the working tree and does NOT read .gitignore: without this file it sends .env and .keys.
+.env*
+!.env.example
+.keys
+.turbo
+.output
+.wxt
+*.tsbuildinfo
+supabase/.temp
+supabase/.branches

@@ -1,5 +1,5 @@
 import type { Approval } from '@lune/core/contracts';
-import { SwapForm, SwapSuccess, TokenPickerList, useSwapDraft, useSwapSession, type SwapProposal, type SwapSide } from '@lune/ui/wallet';
+import { SwapForm, SwapSuccess, TokenPickerList, useSwapDraft, useSwapSession, type SwapPair, type SwapProposal, type SwapSide } from '@lune/ui/wallet';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useState } from 'react';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -14,11 +14,11 @@ interface Swapped {
   proposal: SwapProposal<Approval>;
 }
 
-/** Swap: the form with its live quote → Review (makes the approval) → password → swapped. */
-export function SwapScreen() {
+/** Swap: the form with its live quote → Review (makes the approval) → password → swapped. `pair` = the pair to open on. */
+export function SwapScreen({ pair }: { pair?: SwapPair }) {
   const back = useRouter((s) => s.back);
   const tokens = useSwapTokens();
-  const draft = useSwapDraft(tokens.data);
+  const draft = useSwapDraft(tokens.data, pair);
   const [picking, setPicking] = useState<SwapSide | null>(null);
   const [swapped, setSwapped] = useState<Swapped | null>(null);
   const session = useSwapSession({ propose: useProposeSwap(draft.request), withdraw: useWithdrawSwap() });

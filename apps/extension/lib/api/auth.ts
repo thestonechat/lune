@@ -37,8 +37,8 @@ export function setAuth(next: Auth): void {
   auth = next;
 }
 
-/** `Authorization` header for the current session (empty when signed out). */
+/** `Authorization` header for the current session, signing in first if needed (empty when that isn't possible). */
 export async function authHeaders(): Promise<Record<string, string>> {
-  const token = await auth.token();
+  const token = (await auth.token()) ?? (await auth.refresh());
   return token ? { Authorization: `Bearer ${token}` } : {};
 }

@@ -39,7 +39,7 @@ export function ListRow({ leading, title, subtitle, trailing, href, onClick, che
   const cls = cn("flex min-h-16 w-full items-center gap-3 px-4 py-3 text-left", (href || onClick) && cn("transition-[background-color,transform] duration-150 active:bg-surface-2 hover:bg-surface-2/60", pressWide), className);
   if (href)
     return (
-      <PrefetchLink href={href} className={cls}>
+      <PrefetchLink href={href} onClick={onClick} className={cls}>
         {body}
       </PrefetchLink>
     );

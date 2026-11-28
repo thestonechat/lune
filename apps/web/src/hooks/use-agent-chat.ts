@@ -1,11 +1,11 @@
 "use client";
 
-import { applyEvent, emptyTimeline, type AgentEvent, type Timeline } from "@lune/agent/client";
+import { applyEvent, emptyTimeline, type AgentEvent } from "@lune/agent/client";
 import type { VoiceTransport } from "@lune/ui/chat";
-import { useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
-import { useCallback, useEffect, useState } from "react";
+import { useQuery, useQueryClient, type QueryClient, type QueryKey } from "@tanstack/react-query";
+import { useCallback, useEffect } from "react";
 import { agentTransport } from "@/lib/agent/transport";
-import { queryKeys } from "@/lib/queries";
+import { chatQueries, queryKeys } from "@/lib/queries";
 import { useChatStore } from "@/stores/chat-store";
 
 /** What a live event means for cached server state. */
@@ -30,6 +30,8 @@ const invalidate = (qc: QueryClient, event: AgentEvent) => {
   for (const queryKey of touchedBy(event)) void qc.invalidateQueries({ queryKey });
 };
 
+const timelineKey = chatQueries.timeline().queryKey;
+
 type Voice = Parameters<VoiceTransport["send"]>[1];
 
 /** Sends go out one after another, so messages arrive in the order they were sent. */
@@ -53,14 +55,15 @@ const voice: VoiceTransport = {
 
 /**
  * The only chat API the UI uses. The user has one conversation that never ends: `open()` hydrates it, then live
- * `events()` fold into the package's `Timeline` with `applyEvent`. Effects pause while the screen is hidden; showing
- * it again reopens.
+ * `events()` fold into the package's `Timeline` with `applyEvent`. The timeline lives in the query cache, which is
+ * saved across launches: the screen opens on the conversation as last shown while `open()` brings the current one.
+ * Effects pause while the screen is hidden; showing it again reopens.
  */
 export function useAgentChat() {
   const qc = useQueryClient();
   const connection = useChatStore((s) => s.connection);
   const attempt = useChatStore((s) => s.attempt);
-  const [timeline, setTimeline] = useState<Timeline>(emptyTimeline);
+  const { data: timeline = emptyTimeline } = useQuery(chatQueries.timeline());
 
   useEffect(() => {
     const controller = new AbortController();
@@ -70,10 +73,10 @@ export function useAgentChat() {
       try {
         const opened = await client.open();
         if (controller.signal.aborted) return;
-        setTimeline(opened);
+        qc.setQueryData(timelineKey, opened);
         setConnection("live");
         for await (const event of client.events(opened.cursor, controller.signal)) {
-          setTimeline((current) => applyEvent(current, event));
+          qc.setQueryData(timelineKey, (current = emptyTimeline) => applyEvent(current, event));
           invalidate(qc, event);
         }
       } catch {

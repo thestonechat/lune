@@ -24,7 +24,7 @@ export function TextField({ label, hint, error, hideLabel, trailing, mono, class
       </label>
       <div
         className={cn(
-          'flex h-11 items-center rounded-xl border bg-surface-2 transition-colors focus-within:border-accent',
+          'relative flex h-11 items-center rounded-xl border bg-surface-2 transition-colors focus-within:border-accent',
           error ? 'border-danger/60' : 'border-line',
         )}
       >
@@ -33,7 +33,7 @@ export function TextField({ label, hint, error, hideLabel, trailing, mono, class
           id={inputId}
           aria-invalid={!!error || undefined}
           aria-describedby={describedBy}
-          className={cn('h-full min-w-0 flex-1 bg-transparent px-3.5 text-[15px] text-ink outline-none placeholder:text-muted/70', mono && 'font-mono text-[13px]')}
+          className={cn('h-full w-0 min-w-0 flex-1 bg-transparent px-3.5 text-[15px] text-ink outline-none placeholder:text-muted/70', mono && 'font-mono text-[13px]')}
           {...rest}
         />
         {trailing}

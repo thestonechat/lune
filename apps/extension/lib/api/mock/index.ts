@@ -2,7 +2,7 @@
  * MOCK implementation of LuneApi — everything the server (and, for money and the spend cap, the chain) will do, simulated over chrome.storage.local.
  * Owner signatures are real: submitApproval verifies the vault's ed25519 signature against the owner public key.
  */
-import { ownerConfirmationMessage, type Approval, type Contact, type LookalikeCheck, type Pairing } from '@lune/core/contracts';
+import { ownerConfirmationMessage, suggestedNameSchema, type Approval, type Contact, type LookalikeCheck, type Pairing } from '@lune/core/contracts';
 import type { SolanaAddress } from '@lune/core/types';
 import { base58, base64 } from '@scure/base';
 import { findLookalike } from '@/lib/address';
@@ -170,6 +170,11 @@ export const mockApi: LuneApi = {
       state.approvals.unshift(approval);
       return { contact, approval, lookalike };
     });
+  },
+  /** No model here: the author the page marks, when it reads as a name. */
+  async suggestContactName({ author }) {
+    await latency(180);
+    return { name: suggestedNameSchema.safeParse(author ?? '').data ?? null };
   },
   async removeContactAddress(addressId) {
     return update((state) => {

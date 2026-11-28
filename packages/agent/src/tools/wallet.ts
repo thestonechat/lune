@@ -7,7 +7,7 @@ import { type ActivityItem, type Allowance, type Counterparty, formatUnits, type
 import { asSolanaAddress, isSolanaAddress } from "@lune/core/types";
 import { z } from "zod";
 import { approvalConsequence, approvalState, describeApproval, money, who } from "../describe";
-import type { ActionOutcome, WalletContact } from "../wallet/provider";
+import type { ActionOutcome, SwapOrder, WalletContact } from "../wallet/provider";
 import { defineTool, json, type ToolContext, type ToolResult } from "./registry";
 
 /** "20", 20, "20.50" → "20.5"-style decimal text; null if it is not a positive amount. */
@@ -140,6 +140,14 @@ export async function resolveRecipient(to: string, context: ToolContext, didNot:
   if (isSolanaAddress(text)) {
     const address = asSolanaAddress(text);
     const owner = contacts.find((contact) => contact.addresses.includes(address));
+    // An address is the one thing a model has to copy letter by letter, and one wrong letter is another wallet: it has to be in the conversation as written.
+    if (!owner && ![...context.userTexts, ...context.toolOutputs].some((seen) => seen.includes(text))) {
+      return {
+        content: `The address ${text} is nowhere in this conversation, so it may have been mistyped. Never write an address from memory: ask the user to send it again.`,
+        summary: "Checked the address and couldn't find it in this chat",
+        detail: `That address isn't in this chat as you wrote it, so Lune ${didNot}.`,
+      };
+    }
     return { address, name: owner?.name ?? null, contactId: owner?.id ?? null };
   }
   const matches = matchContacts(contacts, text);
@@ -181,10 +189,10 @@ async function report(outcome: ActionOutcome, action: { what: string; did: strin
     context.requestApproval(outcome.approval);
     return {
       content:
-        `NOT DONE. ${what} needs the owner's approval (${outcome.approval.reason ?? "outside what the AI may do alone"}; approval id ${outcome.approval.id}). ` +
+        `NOT DONE. ${what} needs the owner's approval (${outcome.approval.reason ?? "outside what the AI may do alone"}). ` +
         "The user now sees an approval card and can confirm it with Face ID. Nothing has moved. Tell them briefly; do not call the tool again for this.",
       summary: "Asked for your approval",
-      detail: stranger ? `${stranger}, so Lune didn't send anything and is asking you first.` : "That's more than the AI may spend on its own right now, so Lune is asking you first.",
+      detail: stranger ? `${stranger}, so Lune didn't send anything and is asking you first.` : "That's outside what the AI may do on its own right now, so Lune is asking you first.",
     };
   }
   if (outcome.kind === "blocked") {
@@ -204,7 +212,7 @@ async function report(outcome: ActionOutcome, action: { what: string; did: strin
   context.show({ type: "tx_result", ...outcome.tx });
   if (outcome.tx.status === "confirmed") {
     return {
-      content: `DONE. ${what} is confirmed on-chain (signature ${outcome.tx.signature}). The user sees the receipt.`,
+      content: `DONE. ${what} is confirmed on-chain. The user sees the receipt, with a link to the transaction.`,
       summary: "Confirmed a transaction",
       detail: `This was within what the AI may do on its own, so Lune ${did} without asking.`,
     };
@@ -240,69 +248,94 @@ export const payTool = defineTool({
   },
 });
 
+const swapInput = z.object({
+  sell: z.string().min(1).describe('Token to sell, by symbol, e.g. "SOL". "USD" is the wallet\'s dollar token.'),
+  buy: z.string().min(1).describe('Token to buy, by symbol, e.g. "SOL". "USD" is the wallet\'s dollar token.'),
+  amount: amountSchema.describe("How much, as a plain number, e.g. 20 or 0.5."),
+  amount_in: z
+    .enum(["sell", "buy", "usd"])
+    .default("sell")
+    .describe('What the amount counts. "sell": that much of the token sold (the default). "buy": that much of the token bought. "usd": that many US dollars\' worth.'),
+});
+type SwapInput = z.output<typeof swapInput>;
+const toOrder = ({ sell, buy, amount, amount_in }: SwapInput): SwapOrder => ({ sell, buy, amount, amountIn: amount_in });
+/** "20 USD for SOL", "USD for 0.5 SOL", "$20 of SOL for USD". */
+const pairOf = ({ sell, buy, amount, amount_in }: SwapInput): string =>
+  amount_in === "buy" ? `${sell} for ${amount} ${buy}` : `${amount_in === "usd" ? `$${amount} of` : amount} ${sell} for ${buy}`;
+
 export const quoteSwapTool = defineTool({
   name: "quote_swap",
   description:
-    "Get a quote for swapping one token for another: what is sold (Lune's fee included), exactly what arrives, and the simulated balance changes. " +
-    "Shows the user a quote card. Nothing is traded until `swap` is called with the quote id.",
-  input: z.object({
-    sell: z.string().min(1).describe('Token to sell, by symbol, e.g. "tUSD".'),
-    buy: z.string().min(1).describe('Token to buy, by symbol, e.g. "SOL".'),
-    amount: amountSchema.describe("How much of the sell token to swap, e.g. 20."),
-  }),
+    "What a swap would come to right now, without making it: what would be sold (Lune's fee included) and what would arrive. Shows the user a quote card. " +
+    'Only for questions like "how much SOL would 20 dollars buy?". It trades nothing, and `swap` does not need it first.',
+  input: swapInput,
   category: "wallet",
   kind: "read",
-  label: ({ sell, buy, amount }) => `Getting a quote for ${amount} ${sell} to ${buy}…`,
-  async execute({ sell, buy, amount }, context) {
-    const { quoteId, sell: sold, buy: bought, fee, feeBps, priceImpactPct, route, simulation, expiresAt } = await context.wallet.quoteSwap(context.userId, { sell, buy, sellAmount: amount });
+  label: (input) => `Getting a quote for ${pairOf(input)}…`,
+  async execute(input, context) {
+    const { quoteId, sell: sold, buy: bought, fee, feeBps, priceImpactPct, route, simulation, expiresAt } = await context.wallet.quoteSwap(context.userId, toOrder(input));
     context.show({ type: "swap_quote", quoteId, sell: sold, buy: bought, fee, feeBps, priceImpactPct, route, simulation, expiresAt });
     return {
       content: json({
-        quoteId,
         sell: money(sold),
-        buy: `${money(bought)}, exactly: the swap pays this or is refused`,
+        buy: money(bought),
         luneFee: `${money(fee)} (${feeBps / 100}%), already part of what is sold`,
         priceImpactPct,
         route,
         wouldSucceed: simulation.ok,
         warnings: simulation.warnings.map((warning) => warning.message),
-        expiresAt,
-        note: "The user sees this quote as a card. Call swap with quoteId only after they say to go ahead.",
+        note: "Nothing was traded. The user sees this quote as a card. It is the price right now; to make the swap, call swap with the tokens and the amount: it prices the trade itself.",
       }),
       summary: "Got a swap quote",
     };
   },
 });
 
+/** "Swapping 20 tUSD for 0.15 tSOL (Lune's fee of 0.02 tUSD included)": the trade as the wallet priced it. "The swap" when it never got that far. */
+function describeSwap(outcome: ActionOutcome): string {
+  const swap = outcome.kind === "approval_required" ? outcome.approval.payload : outcome.kind === "executed" ? { kind: "swap" as const, sell: outcome.tx.amount, buy: outcome.tx.bought, fee: outcome.tx.fee } : null;
+  if (swap?.kind !== "swap" || !swap.sell || !swap.buy) return "The swap";
+  return `Swapping ${money(swap.sell)} for ${money(swap.buy)}${swap.fee ? ` (Lune's fee of ${money(swap.fee)} included)` : ""}`;
+}
+
 export const swapTool = defineTool({
   name: "swap",
-  description: "Execute a swap from a quote the user agreed to. Inside the AI's allowance it goes through; otherwise the user gets an approval card.",
-  input: z.object({ quote_id: z.string().min(1).describe("The quoteId returned by quote_swap.") }),
+  description:
+    "Swap one token in the user's wallet for another, at the market price right now. The wallet prices the trade and makes it in this one step; the result says exactly what was traded. " +
+    "A buy inside the AI's allowance, or a sale of a token the AI may sell on its own, goes through; otherwise the user gets an approval card. " +
+    'Give the two tokens and the amount the user said: "buy 20 dollars of SOL" = sell USD, buy SOL, amount 20; "buy 0.5 SOL" = sell USD, buy SOL, amount 0.5, amount_in buy; ' +
+    '"sell 0.1 SOL" = sell SOL, buy USD, amount 0.1; "sell 50 dollars of SOL" = sell SOL, buy USD, amount 50, amount_in usd.',
+  input: swapInput,
   category: "wallet",
   kind: "act",
   timeoutMs: 90_000,
-  label: () => "Swapping…",
-  async execute({ quote_id }, context) {
-    const outcome = await context.wallet.swap(context.userId, { quoteId: quote_id, idempotencyKey: context.toolCallId });
-    return report(outcome, { what: "The swap", did: "made the swap", to: null }, context);
+  label: (input) => `Swapping ${pairOf(input)}…`,
+  async execute(input, context) {
+    const outcome = await context.wallet.swap(context.userId, { ...toOrder(input), idempotencyKey: context.toolCallId });
+    return report(outcome, { what: describeSwap(outcome), did: "made the swap", to: null }, context);
   },
 });
-
-const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 export const explainTransactionTool = defineTool({
   name: "explain_transaction",
   description:
-    "What an approval request will do if the user signs it: what it is, why they are being asked, and the simulated balance changes and warnings. " +
+    "What an approval request from this conversation will do if the user signs it: what it is, why they are being asked, and the simulated balance changes and warnings. " +
     "Shows the user the simulation. Use it when they ask what they are about to sign, or whether a request is safe.",
-  input: z.object({ approval_id: z.string().min(1).describe("The approval's id, from a tool result or the approvals list, or its /approve/… link.") }),
+  input: z.object({
+    request: z.number().int().min(1).optional().describe("The request's number in the list of approval requests from this conversation. Leave out for the latest one."),
+  }),
   category: "wallet",
   kind: "read",
   label: () => "Reading the request…",
-  async execute({ approval_id }, context) {
-    const id = UUID.exec(approval_id)?.[0];
-    const approval = id ? await context.wallet.getApproval(context.userId, id) : null;
-    if (!approval) return { content: `The user has no approval request "${approval_id}". Use an id from this conversation; never guess one.`, summary: "Looked for the request and found nothing" };
+  async execute({ request }, context) {
+    const asked = await context.approvals();
+    const known = request === undefined ? asked.at(-1) : asked[request - 1];
+    if (!known) {
+      const none = asked.length === 0 ? "This conversation has not asked the user to approve anything." : `There is no request number ${request}: this conversation has ${asked.length}, numbered from 1.`;
+      return { content: `${none} Tell the user; do not try other numbers.`, summary: "Looked for the request and found nothing" };
+    }
+    // The wallet's record is the fresh one, with its simulation; the conversation's copy stands in if the wallet no longer has it.
+    const approval = (await context.wallet.getApproval(context.userId, known.id)) ?? known;
     const what = describeApproval(approval.payload);
     const { simulation } = approval;
     if (simulation) context.show({ type: "simulation", title: what, simulation });

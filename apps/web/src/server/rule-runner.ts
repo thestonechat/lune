@@ -1,24 +1,24 @@
 /**
  * The rule runner: carries out the automation rules that are due. Called on a schedule (GET /api/cron/automations),
  * with nobody watching — so it acts only as the AI key may: inside the on-chain allowance, paying saved contacts
- * only. What it cannot do is recorded as a skipped run; a sale, which only an owner can sign, is put to them.
+ * only, selling the tokens its role names. What it cannot do is recorded as a skipped run; the sale of a token only
+ * an owner can sell is put to them.
  * A brief moves nothing: the agent is asked to write it into the user's chat.
  *
  * A rule runs at most once per period: the run is recorded first, under (rule, period), and only its writer acts.
  */
 import { sendRuleMessage, type ActionOutcome } from "@lune/agent";
-import { formatUnits, parseUnits, ruleParamsSchema, type RuleParams, type RuleRun } from "@lune/core/contracts";
+import { formatUnits, ruleParamsSchema, type RuleParams, type RuleRun } from "@lune/core/contracts";
 import { getBalance } from "@lune/core/solana";
 import { automationRules, automationRuns, db } from "@lune/db";
 import { and, asc, eq, lte, sql } from "drizzle-orm";
 import { briefTask } from "./brief";
 import { ApiFailure, fromNow } from "./http";
-import { getPrices } from "./market";
 import { findSent, payAsAgent, type Origin } from "./payments";
 import { nextRunAt } from "./schedule";
-import { quoteTrade, type Trade } from "./swaps";
+import { priceOf, quoteTrade, worthOf, type Trade } from "./swaps";
 import { settleTrade } from "./trading";
-import { chain, defaultToken, loadWallet, priceMint, tokenByMint } from "./wallet";
+import { chain, defaultToken, loadWallet, tokenByMint } from "./wallet";
 
 const BATCH = 20;
 /** A pass stops starting rules after this long (the route may run for 300 s, and one rule can take a minute to confirm). */
@@ -36,15 +36,9 @@ const show = (token: { decimals: number; symbol: string }, amount: bigint | stri
 const sold = (trade: Trade) => show(trade.sell, trade.sold);
 const bought = (trade: Trade) => show(trade.buy, trade.bought);
 
-/** The market price of a token, in USD: that of the mainnet token it stands for. */
-async function priceOf(mint: string): Promise<number | undefined> {
-  const market = priceMint(await tokenByMint(mint));
-  return market ? (await getPrices([market])).get(market)?.usd : undefined;
-}
-
 /** Whether a price rule's condition holds now. An unknown price never triggers it. */
 async function triggered(params: Extract<RuleParams, { kind: "price_trigger" }>): Promise<boolean> {
-  const price = await priceOf(params.token.mint);
+  const price = await priceOf(await tokenByMint(params.token.mint));
   return price !== undefined && (params.when === "above" ? price >= params.priceUsd : price <= params.priceUsd);
 }
 
@@ -61,9 +55,8 @@ async function act(rule: RuleRow, params: Exclude<RuleParams, { kind: "brief" }>
     return { outcome: await settleTrade(rule.userId, trade, idempotencyKey, UNATTENDED), done: `Bought ${bought(trade)} for ${sold(trade)}` };
   }
   // Sell `spend` dollars' worth at the current price — or everything held when that is worth less.
-  const [price, held] = await Promise.all([priceOf(token.mint), getBalance(chain(), (await loadWallet(rule.userId)).vaultAddress, token.mint)]);
-  if (price === undefined || held <= 0n) throw new ApiFailure("conflict", `There is no ${token.symbol} to sell.`);
-  const worth = parseUnits((Number(formatUnits(spend, dollar.decimals)) / price).toFixed(token.decimals), token.decimals);
+  const [worth, held] = await Promise.all([worthOf(token, Number(formatUnits(spend, dollar.decimals))), getBalance(chain(), (await loadWallet(rule.userId)).vaultAddress, token.mint)]);
+  if (held <= 0n) throw new ApiFailure("conflict", `There is no ${token.symbol} to sell.`);
   const trade = await quoteTrade(token, dollar, worth < held ? worth : held);
   return { outcome: await settleTrade(rule.userId, trade, idempotencyKey, UNATTENDED), done: `Sold ${sold(trade)} for ${bought(trade)}` };
 }

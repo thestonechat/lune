@@ -7,6 +7,7 @@
  *   POST   /api/contacts/check              LookalikeCheckRequest → LookalikeCheck   (call before showing "save")
  *   POST   /api/contacts                    SaveContactRequest    → SaveContactResponse (approval to confirm)
  *   DELETE /api/contacts/addresses/:id      → Approval (remove_contact_address)
+ *   POST   /api/contacts/suggest-name       SuggestNameRequest    → SuggestNameResponse (prefills the save card)
  */
 import { z } from "zod";
 import { approvalSchema } from "./approvals";
@@ -91,3 +92,41 @@ export const saveContactResponseSchema = z.object({
   lookalike: lookalikeCheckSchema,
 });
 export type SaveContactResponse = z.infer<typeof saveContactResponseSchema>;
+
+// ── Name suggestion (select-to-save) ────────────────────────────────────────
+
+/** Stands in for the selected address in `SuggestNameRequest.text`: the address itself is never sent. */
+export const ADDRESS_MARK = "[ADDRESS]";
+/** Stands in for every other address in the text. */
+export const OTHER_ADDRESS_MARK = "[OTHER ADDRESS]";
+
+/** Page text around a selected address, read from the DOM. All of it is untrusted page content. */
+export const suggestNameRequestSchema = z.object({
+  /** Page title. */
+  page: z.string().max(200),
+  /** The nearest author / display name shown before the address, when the page marks one. */
+  author: z.string().max(80).nullable(),
+  /** The message, row or paragraph around the address, with the address replaced by ADDRESS_MARK. */
+  text: z
+    .string()
+    .max(1500)
+    .refine((text) => text.includes(ADDRESS_MARK), `text must contain ${ADDRESS_MARK}`),
+});
+export type SuggestNameRequest = z.infer<typeof suggestNameRequestSchema>;
+
+/**
+ * A suggested contact name: one line of plain text — letters, digits, spaces and `.'’&-` — with no link, domain or
+ * address-like run in it.
+ */
+export const suggestedNameSchema = z
+  .string()
+  .trim()
+  .min(2)
+  .max(32)
+  .regex(/^[\p{L}\p{N}][\p{L}\p{M}\p{N} .'’&-]*$/u, "Plain text only")
+  .refine((name) => !/[\p{L}\p{N}]\.[\p{L}]{2}/u.test(name), "No links or domains")
+  .refine((name) => !/[\p{L}\p{N}]{24}/u.test(name), "No addresses");
+
+/** `name` is null when the page does not clearly say whose address it is. */
+export const suggestNameResponseSchema = z.object({ name: suggestedNameSchema.nullable() });
+export type SuggestNameResponse = z.infer<typeof suggestNameResponseSchema>;

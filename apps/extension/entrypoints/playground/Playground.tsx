@@ -45,7 +45,7 @@ export function Playground() {
           <h1 className="flex items-baseline gap-3 text-[22px] font-semibold">
             <Wordmark /> select-to-save playground
           </h1>
-          <p className="text-[14px] text-muted">Select an address below to get the Save chip, or any other text for Ask Lune. Same components and stylesheet as the content script.</p>
+          <p className="text-[14px] text-muted">Select an address below (or a whole message) to get a Save chip next to each address. Same components and stylesheet as the content script.</p>
         </header>
 
         <section data-sample-url={SLACK.url} data-sample-title={SLACK.title} className="rounded-card border border-line bg-surface p-4">

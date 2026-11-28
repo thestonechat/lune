@@ -13,11 +13,17 @@ export type ChainContext = { connection: Connection; feePayer: Keypair; network:
 /** Where Lune's swap fee goes on devnet: the treasury wallet `bun run bank` creates (.keys/treasury.json). */
 export const DEVNET_TREASURY = asSolanaAddress("H2iNnxvQ2LY9rEX4CxZGcTChtMMYyTufBAopxSMzRR8c");
 
+/** For one RPC request, so an RPC that stops answering fails instead of hanging. A confirmation is many short requests (`sendTransaction`), each with this limit. */
+const RPC_TIMEOUT_MS = 15_000;
+
 export function chainContext(env: Record<string, string | undefined> = process.env): ChainContext {
   if (!env.SOLANA_RPC_URL) throw new Error("SOLANA_RPC_URL is not set");
   if (!env.FEE_PAYER_SECRET_KEY) throw new Error("FEE_PAYER_SECRET_KEY is not set");
   return {
-    connection: new Connection(env.SOLANA_RPC_URL, "confirmed"),
+    connection: new Connection(env.SOLANA_RPC_URL, {
+      commitment: "confirmed",
+      fetchMiddleware: (info, init, next) => next(info, { ...init, signal: AbortSignal.timeout(RPC_TIMEOUT_MS) }),
+    }),
     feePayer: keypairFromJson(env.FEE_PAYER_SECRET_KEY),
     network: env.SOLANA_NETWORK === "mainnet" ? "mainnet" : "devnet",
   };

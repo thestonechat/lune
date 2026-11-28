@@ -1,10 +1,11 @@
 "use client";
 
 import { AnimatePresence, motion } from "motion/react";
-import { use, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { isApiError } from "@/lib/api/client";
 import type { PairingStatus } from "@/lib/api/types";
 import { usePairingClaim, usePairingStatus, useStoredClaim } from "@/hooks/use-pairing";
+import { useRouteParam } from "@/hooks/use-route-param";
 import { PairProblem } from "./pair-problem";
 import { PairReady } from "./pair-ready";
 import { PairShell, PairSkeleton } from "./pair-shell";
@@ -15,8 +16,8 @@ import { PairCompleted, PairWaiting } from "./pair-status";
  * loading → ready → (Face ID, claim) → waiting for the extension → completed | rejected | expired.
  * The claim lives in sessionStorage, so a reload after Face ID keeps waiting instead of claiming again.
  */
-export function PairScreen({ params }: { params: Promise<{ code: string }> }) {
-  const { code } = use(params);
+export function PairScreen() {
+  const code = useRouteParam("code");
   const [claim, setClaim] = useStoredClaim(code);
   const [timedOut, setTimedOut] = useState(false);
   const start = usePairingClaim(code, claim === null && !timedOut);

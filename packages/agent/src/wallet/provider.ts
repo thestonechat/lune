@@ -45,12 +45,18 @@ export interface PayRequest {
   idempotencyKey: string;
 }
 
-export interface SwapQuoteRequest {
-  /** Token symbols as the user said them ("tUSD", "SOL"). */
+/**
+ * A swap as the user asked for it. The provider finds the tokens and prices the trade itself: nothing a model would
+ * have to copy from an earlier result (a quote id) is part of it.
+ */
+export interface SwapOrder {
+  /** Tokens as the user named them ("SOL", "tUSD"; "USD" is the wallet's dollar token). */
   sell: string;
   buy: string;
-  /** Decimal amount of the sell token. */
-  sellAmount: string;
+  /** A decimal amount, counted in what `amountIn` says. */
+  amount: string;
+  /** `sell`: that much of the token sold. `buy`: that much of the token bought. `usd`: that many US dollars' worth. */
+  amountIn: "sell" | "buy" | "usd";
 }
 
 /** A rule as the user asked for it. `params` is the contract's `RuleParams`: exact tokens, base-unit amounts, a saved contact. */
@@ -73,10 +79,13 @@ export interface WalletProvider {
   /** The wallet's token for a symbol, or null if the wallet doesn't know it. */
   findToken(userId: string, symbol: string): Promise<Token | null>;
   pay(userId: string, request: PayRequest): Promise<ActionOutcome>;
-  /** A real swap, quoted exactly: `buy` arrives or the swap is refused, and Lune's fee is part of `sell`. Throws with a message for the user when the tokens cannot be traded. */
-  quoteSwap(userId: string, request: SwapQuoteRequest): Promise<SwapQuote>;
-  /** Makes the quoted swap: inside the AI's allowance it is sent, otherwise the owner is asked. A quote that expired or that the market left behind throws. */
-  swap(userId: string, request: { quoteId: string; idempotencyKey: string }): Promise<ActionOutcome>;
+  /** What a swap would come to right now, for "how much would I get": Lune's fee is part of `sell`, and nothing is traded. Throws with a message for the user when the tokens cannot be traded. */
+  quoteSwap(userId: string, order: SwapOrder): Promise<SwapQuote>;
+  /**
+   * Prices the swap and makes it, in one step: what the AI may do alone is sent (the receipt carries what was really
+   * traded), otherwise the owner is asked. Throws with a message for the user when the tokens cannot be traded.
+   */
+  swap(userId: string, request: SwapOrder & { idempotencyKey: string }): Promise<ActionOutcome>;
 
   /** The user's rules, newest first. A rule still waiting for its approval is not listed: it does not exist yet. */
   listRules(userId: string): Promise<Rule[]>;
@@ -88,6 +97,6 @@ export interface WalletProvider {
   requestRule(userId: string, request: RuleRequest): Promise<Approval>;
   /** Takes an active rule off the schedule. It only narrows what the AI does, so no approval. Throws if the rule is not the user's or not active. */
   pauseRule(userId: string, ruleId: string): Promise<Rule>;
-  /** One of the user's approvals, with its simulation when it moves funds; null when the user has none with this id. */
+  /** One of the user's approvals, with its simulation when it moves funds; null when the user has none with this id. Ids come from the wallet's own records, never from the model. */
   getApproval(userId: string, approvalId: string): Promise<Approval | null>;
 }

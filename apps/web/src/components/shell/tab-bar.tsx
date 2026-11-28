@@ -7,7 +7,6 @@ import { LuneMark } from "@/components/ui/lune-mark";
 import { press } from "@/components/ui/motion";
 import { PrefetchLink } from "@/components/ui/prefetch-link";
 import { usePendingApprovals } from "@/hooks/use-approvals";
-import { useHydrated } from "@/hooks/use-hydrated";
 
 const tabs = [
   { href: "/", label: "Home", Icon: House },
@@ -17,9 +16,9 @@ const tabs = [
   { href: "/settings", label: "You", Icon: UserRound },
 ] as const;
 
-const isActive = (pathname: string | null, href: string) => (href === "/" ? pathname === "/" : !!pathname?.startsWith(href));
+const isActive = (pathname: string, href: string) => (href === "/" ? pathname === "/" : pathname.startsWith(href));
 
-function Tabs({ pathname }: { pathname: string | null }) {
+function Tabs({ pathname }: { pathname: string }) {
   const { data: pending } = usePendingApprovals();
   return (
     <ul className="mx-auto grid h-16 max-w-md grid-cols-5 items-center px-2">
@@ -57,16 +56,11 @@ function Tabs({ pathname }: { pathname: string | null }) {
   );
 }
 
-/** Pathname is URL data: read it only after hydration so the layout stays in the prerendered shell for every route. */
-function ActiveTabs() {
-  return <Tabs pathname={usePathname()} />;
-}
-
 export function TabBar() {
-  const hydrated = useHydrated();
+  const pathname = usePathname();
   return (
     <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
-      {hydrated ? <ActiveTabs /> : <Tabs pathname={null} />}
+      <Tabs pathname={pathname} />
     </nav>
   );
 }

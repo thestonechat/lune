@@ -1,7 +1,6 @@
 "use client";
 
 import { UNNAMED_OWNER } from "@lune/core/contracts";
-import { useHydrated } from "@/hooks/use-hydrated";
 import { useMe } from "@/hooks/use-me";
 import { SectionTitle } from "@/components/ui/card";
 import { ListGroup, ListRow } from "@/components/ui/list";
@@ -14,8 +13,7 @@ import { ThemeSwitch } from "./theme-switch";
 const VERSION = "0.1.0";
 
 export function SettingsScreen() {
-  const { data } = useMe();
-  const me = useHydrated() ? data : undefined;
+  const { data: me } = useMe();
   return (
     <>
       <ScreenHeader title="You" subtitle={me ? (me.user.displayName === UNNAMED_OWNER ? "Your wallet" : `${me.user.displayName}’s wallet`) : " "} />

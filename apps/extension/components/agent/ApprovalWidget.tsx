@@ -9,6 +9,7 @@ import { ExternalLink } from '@/components/ui/ExternalLink';
 import { Spinner } from '@/components/ui/Spinner';
 import { ApproveSheet } from '@/components/wallet/ApproveSheet';
 import { WarningList } from '@/components/wallet/WarningList';
+import { useAllowance } from '@/hooks/useAllowance';
 import { useDecideApproval } from '@/hooks/useApprovalDecision';
 import { api } from '@/lib/api/client';
 import { queries } from '@/lib/queries';
@@ -58,7 +59,8 @@ export function ApprovalWidget({ approval: initial }: { approval: Approval }) {
   const { data: approval } = useQuery({ ...queries.approval(api, initial.id), initialData: initial });
   const { reject } = useDecideApproval(approval.id);
   const [signing, setSigning] = useState(false);
-  const { title, detail, confirm } = describeApproval(approval.payload);
+  const { data: allowance } = useAllowance();
+  const { title, detail, confirm } = describeApproval(approval.payload, allowance?.token.mint);
   const warnings = approval.simulation?.warnings.filter((w) => w.severity !== 'info') ?? [];
   const pending = approval.status === 'pending';
   const risky = pending && isRiskyApproval(approval);

@@ -1,7 +1,7 @@
 /**
  * The activity feed: what the chain says happened to the wallet's main token — payments, swaps, runs of automation
- * rules — plus what the AI tried and was stopped from doing. What only touched another token (a send of tSOL, an
- * attempt on it) is not in that history and comes from our own record of it; another token coming in from outside
+ * rules — plus what the AI tried and was stopped from doing. What only touched another token (a send of tSOL, a swap
+ * of it for tBTC, an attempt on it) is not in that history and comes from our own record of it; another token coming in from outside
  * is not shown. A blocked attempt is logged as an `ai.blocked` event — by the server when it refuses to send
  * (recipient is not a saved contact), or next to the failed transaction when the on-chain cap refused it.
  */
@@ -97,15 +97,15 @@ export async function readActivity(userId: string, cursor?: string, limit = PAGE
           ),
         ),
       ),
-    // Sends of another token, in this page's time span.
+    // Sends of another token and swaps of one for another, in this page's time span: the dollar account's history never saw them.
     db
       .select()
       .from(transactions)
       .where(
         and(
           eq(transactions.walletId, wallet.id),
-          eq(transactions.kind, "transfer"),
           ne(transactions.tokenId, token.id),
+          or(eq(transactions.kind, "transfer"), and(eq(transactions.kind, "swap"), ne(transactions.boughtTokenId, token.id))),
           isNotNull(transactions.signature),
           after ? lt(transactions.createdAt, after.at) : undefined,
           until ? gte(transactions.createdAt, until.at) : undefined,
@@ -186,10 +186,13 @@ export async function readActivity(userId: string, cursor?: string, limit = PAGE
     .map((attempt) => blocked(attempt, { at: attempt.at, ...(attempt.signature ? link(attempt.signature) : { id: stableId(`event:${attempt.eventId}`), signature: null, explorerUrl: null }) }));
   const otherTokens = elsewhere.flatMap((sent): ActivityItem[] => {
     const amount = recordedMoney(sent.tokenId, sent.amount);
+    const bought = recordedMoney(sent.boughtTokenId, sent.boughtAmount);
     const to = counterparty(sent.counterpartyAddress);
-    if (!sent.signature || !amount || !to) return [];
-    const base = { ...link(sent.signature), at: iso(sent.confirmedAt ?? sent.createdAt), status: sent.status === "failed" ? ("failed" as const) : ("confirmed" as const) };
-    return [{ ...base, type: "payment", signer: sent.signer, direction: "outgoing", amount, counterparty: to, memo: sent.memo }];
+    // What the AI key sent and the chain refused is in the feed already, as a blocked attempt.
+    if (!sent.signature || !amount || !to || (sent.status === "failed" && sent.signer === "ai_agent")) return [];
+    const base = { ...link(sent.signature), at: iso(sent.confirmedAt ?? sent.createdAt), status: sent.status === "failed" ? ("failed" as const) : ("confirmed" as const), signer: sent.signer };
+    if (sent.kind === "swap") return bought ? [{ ...base, type: "swap", sold: amount, bought }] : [];
+    return [{ ...base, type: "payment", direction: "outgoing", amount, counterparty: to, memo: sent.memo }];
   });
 
   return { items: [...fromChain, ...notInHistory, ...otherTokens].sort((a, b) => b.at.localeCompare(a.at)), nextCursor: until ? encodeCursor(until) : null };

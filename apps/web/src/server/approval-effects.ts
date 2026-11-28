@@ -9,7 +9,7 @@ import { allowances, automationRules, contactAddresses, db, transactions, wallet
 import { and, eq } from "drizzle-orm";
 import { ApiFailure } from "./http";
 import { firstRunAt } from "./schedule";
-import { swapToSign } from "./swaps";
+import { aiSells, swapToSign } from "./swaps";
 import { aiSigner, bankAddress, chain, tokenByMint, type WalletRow } from "./wallet";
 
 /** Contact changes and new rules only touch Lune's data: the owner signs a confirmation, no transaction is sent. */
@@ -24,7 +24,7 @@ export async function ownerActionFor(wallet: WalletRow, payload: ApprovalPayload
       return { kind: "swap", ...(await swapToSign(payload)) };
     case "update_allowance": {
       const ai = await aiSigner(wallet.id);
-      return { kind: "set_allowance", aiKey: asSolanaAddress(ai.publicKey), mint: payload.token.mint, perPeriod: BigInt(payload.periodLimit), periodSeconds: payload.periodSeconds };
+      return { kind: "set_allowance", aiKey: asSolanaAddress(ai.publicKey), mint: payload.token.mint, perPeriod: BigInt(payload.periodLimit), periodSeconds: payload.periodSeconds, sells: await aiSells() };
     }
     case "add_signer":
       return {

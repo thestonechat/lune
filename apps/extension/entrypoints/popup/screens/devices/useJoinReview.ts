@@ -4,6 +4,7 @@ import { api } from '@/lib/api/client';
 import { ApiRequestError } from '@/lib/api/http';
 import { MessageError, send } from '@/lib/messaging';
 import { serverDomains } from '@/lib/queries';
+import type { OwnerProof } from '@/lib/vault/vault';
 
 const USED_UP = 'This code has expired or was already used.';
 const WITHDRAWN = 'The device withdrew its request.';
@@ -37,12 +38,12 @@ export function useJoinLookup() {
   };
 }
 
-/** Accept the code and owner-sign the new key onto the wallet (the background re-checks the password). */
+/** Accept the code and owner-sign the new key onto the wallet (the background re-checks the password / Touch ID). */
 export function useApproveJoin() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: async ({ code, password }: { code: string; password: string }) => {
-      const approval = await send({ type: 'join.approve', code, password });
+    mutationFn: async ({ code, proof }: { code: string; proof: OwnerProof }) => {
+      const approval = await send({ type: 'join.approve', code, proof });
       if (approval.status === 'failed') throw new Error("Couldn't add this device. Try again.");
       return approval;
     },

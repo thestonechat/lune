@@ -1,6 +1,7 @@
 import { ChevronDown, Wallet } from "lucide-react";
-import type { ReactNode } from "react";
+import { type ReactNode, useRef } from "react";
 import { cn, formatQuantity, toNumber } from "../../chat/format";
+import { useDesktopAutoFocus } from "../../focus";
 import { useTickNumber } from "../hooks";
 import { pressable, Shimmer, TickUsd, TokenAvatar } from "../primitives";
 import type { SwapToken } from "../types";
@@ -103,8 +104,11 @@ export function AmountInput({
   autoFocus?: boolean;
   compact?: boolean;
 }) {
+  const field = useRef<HTMLInputElement>(null);
+  useDesktopAutoFocus(field, autoFocus);
   return (
     <input
+      ref={field}
       value={value}
       onChange={(e) => onChange(e.target.value)}
       inputMode="decimal"
@@ -115,7 +119,6 @@ export function AmountInput({
       placeholder="0"
       aria-label={label}
       aria-invalid={danger || undefined}
-      autoFocus={autoFocus}
       className={cn(AMOUNT, "h-12 placeholder:text-muted/50", amountSize(value.length, compact), danger ? "text-danger" : "text-ink")}
     />
   );

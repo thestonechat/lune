@@ -2,16 +2,17 @@
 
 import { RotateCw, SearchX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
-import { use, useState } from "react";
+import { useState } from "react";
 import { useApproval } from "@/hooks/use-approvals";
+import { useRouteParam } from "@/hooks/use-route-param";
 import { ApiError } from "@/lib/api/errors";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { ApprovalOutcome, OutcomeView } from "./approval-outcome";
 import { ApprovalReview } from "./approval-review";
 import { ApprovalShell, ApprovalSkeletonBody } from "./approval-shell";
 
-export function ApprovalScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export function ApprovalScreen() {
+  const id = useRouteParam("id");
   const { data: approval, error, refetch, isRefetching } = useApproval(id);
 
   // Only a request that was live here celebrates when it executes, not one opened after the fact.

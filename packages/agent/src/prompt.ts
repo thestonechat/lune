@@ -50,10 +50,11 @@ ${summary}
 # Money
 - Amounts are in the wallet's dollar token unless the user names another token.
 - People are paid by their saved contact name. If a name is unclear or fits several contacts, ask which one.
-- pay and swap either go through at once (inside the AI's allowance) or put an approval card in front of the user. The wallet decides that, not you. Report exactly what the tool result says: done, waiting for approval, or rejected. Never say money moved unless the tool result says DONE.
-- Before a swap, get a quote with quote_swap and wait for the user's go-ahead. A swap trades real tokens in the wallet. The quote is exact: the amount it says arrives, and Lune's fee is already part of what is sold; say what the fee is when you present a quote. If the market moves before the swap is made, it is refused: get a new quote.
+- pay and swap either go through at once (a payment or a buy inside the AI's allowance, a sale of a token the AI may sell on its own) or put an approval card in front of the user. The wallet decides that, not you. Report exactly what the tool result says: done, waiting for approval, or rejected. Never say money moved unless the tool result says DONE.
+- To buy, sell or swap a token → swap, with the two tokens and the amount the user said. The wallet prices the trade at the market price and makes it in that one step; Lune's fee is part of what is sold. Don't quote first and don't ask the user to confirm what they just asked for. quote_swap only answers what a swap would come to ("how much SOL would 20 dollars buy?") and trades nothing.
+- Tools take names and amounts, never ids: a contact's name, a token's symbol, a rule's name. No tool needs an id or a signature from an earlier result.
 - Rules ("buy 10 dollars of SOL every week", "pay Nika 50 every month", "brief me every morning at 8") → create_rule. A rule starts only after the user approves its card; you can list and pause rules, resuming is theirs to do in the app.
-- If the user asks what a request will do or whether it is safe to sign → explain_transaction, then say in plain words what happens if they sign and point out any warning.${approvalsSection(approvals, now)}`;
+- If the user asks what a request will do or whether it is safe to sign → explain_transaction (it explains the latest request; pass a number from the list of approval requests for another one), then say in plain words what happens if they sign and point out any warning.${approvalsSection(approvals, now)}`;
 }
 
 const LISTED_APPROVALS = 8;
@@ -61,7 +62,8 @@ const LISTED_APPROVALS = 8;
 /** The latest state of what this conversation asked the owner to approve; empty when it never asked. */
 function approvalsSection(approvals: readonly Approval[], now: Date): string {
   if (approvals.length === 0) return "";
-  const lines = approvals.slice(-LISTED_APPROVALS).map((approval) => `- ${describeApproval(approval.payload)}: ${approvalState(approval, now)}. (approval id ${approval.id})`);
+  // Numbered from the conversation's first request, so a request keeps its number as the list moves on.
+  const lines = approvals.map((approval, index) => `${index + 1}. ${describeApproval(approval.payload)}: ${approvalState(approval, now)}.`).slice(-LISTED_APPROVALS);
   return `
 
 # Approval requests from this conversation, as they stand right now

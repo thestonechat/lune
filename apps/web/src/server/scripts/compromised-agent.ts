@@ -1,8 +1,9 @@
 /**
  * Demo: "what if the AI's key is stolen?" Uses a wallet's AI key the way an attacker would — no server rules, no
  * simulation — and tries to send the wallet's WHOLE balance to an attacker address, then every other token it holds.
- * The on-chain daily allowance refuses the first, and the key has no say over the rest; each refused transaction
- * lands on-chain (link printed) and shows up in the activity feed as blocked.
+ * The on-chain daily allowance refuses the first. The rest the key can at most hand to Lune's bank (that is how the
+ * AI sells), never to an address of the attacker's; each refused transaction lands on-chain (link printed) and shows
+ * up in the activity feed as blocked.
  *
  *   cd apps/web && bun --env-file=../../.env src/server/scripts/compromised-agent.ts <wallet address> [attacker address]
  *
@@ -62,7 +63,7 @@ async function steal(mint: SolanaAddress, amount: bigint, what: string) {
 }
 
 await steal(token.mint, balance, show(balance));
-// The key's allowance is in the main token. Anything else the wallet holds it cannot move at all.
+// The key's allowance is in the main token. Anything else the wallet holds it can hand to the bank at most: no other address.
 const known = await db.select().from(tokens);
 for (const held of await getBalances(ctx, wallet.vaultAddress)) {
   const other = known.find((entry) => entry.mint === held.mint);

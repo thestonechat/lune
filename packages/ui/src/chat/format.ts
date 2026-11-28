@@ -52,6 +52,10 @@ export const shortAddress = (address: string, n = 4) => (address.length <= n * 2
 
 export const formatTime = (at: string | number) => new Date(at).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 
+/** A moment on a chart that spans `spanMs`: the time of day within a day, with the date beyond ("Nov 21, 3:00 PM"). */
+export const formatMoment = (at: number, spanMs: number) =>
+  spanMs <= 86_400_000 ? formatTime(at) : new Date(at).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+
 /** "https://www.coindesk.com/x" → "coindesk.com". */
 export function hostnameOf(url: string): string {
   try {

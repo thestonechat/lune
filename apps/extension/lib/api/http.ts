@@ -21,8 +21,11 @@ import {
   ruleSchema,
   saveContactResponseSchema,
   sessionTokenSchema,
+  suggestNameResponseSchema,
   swapQuoteSchema,
   swapTokenSchema,
+  timezoneHeader,
+  tokenHistorySchema,
   walletOverviewSchema,
   type ApiError,
   type DeviceChallenge,
@@ -51,7 +54,7 @@ export class ApiRequestError extends Error {
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 
 async function call(method: Method, path: string, body: unknown, token: string | null): Promise<Response> {
-  const headers: Record<string, string> = {};
+  const headers = timezoneHeader();
   if (token) headers.Authorization = `Bearer ${token}`;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   return fetch(`${BASE}${path}`, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
@@ -67,14 +70,18 @@ async function read<Schema extends z.ZodType>(response: Response, schema: Schema
   return schema.parse(payload);
 }
 
-/** One authenticated request: signs in first if needed and re-signs in once on 401. */
+/**
+ * One authenticated request: signs in first if needed and re-signs in once on 401. Without a session (locked, no wallet
+ * yet, storage cleared on an extension reload) nothing is sent: it fails locally as `unauthorized`.
+ */
 async function request<Schema extends z.ZodType>(schema: Schema, method: Method, path: string, body?: unknown): Promise<z.output<Schema>> {
   const auth = getAuth();
-  let token = (await auth.token()) ?? (await auth.refresh());
+  const token = (await auth.token()) ?? (await auth.refresh());
+  if (!token) throw new ApiRequestError(401, 'unauthorized', 'Sign in first');
   let response = await call(method, path, body, token);
-  if (response.status === 401 && token) {
-    token = await auth.refresh();
-    if (token) response = await call(method, path, body, token);
+  if (response.status === 401) {
+    const renewed = await auth.refresh();
+    if (renewed) response = await call(method, path, body, renewed);
   }
   return read(response, schema);
 }
@@ -112,10 +119,12 @@ export const httpApi: LuneApi = {
   checkAddress: (body) => request(lookalikeCheckSchema, 'POST', '/contacts/check', body),
   saveContact: (body) => request(saveContactResponseSchema, 'POST', '/contacts', body),
   removeContactAddress: (addressId) => request(approvalSchema, 'DELETE', `/contacts/addresses/${id(addressId)}`),
+  suggestContactName: (body) => request(suggestNameResponseSchema, 'POST', '/contacts/suggest-name', body),
   createSend: (body) => request(approvalSchema, 'POST', '/send', body),
   listSwapTokens: () => request(z.array(swapTokenSchema), 'GET', '/swap/tokens'),
   quoteSwap: (body) => request(swapQuoteSchema, 'POST', '/swap/quote', body),
   createSwap: (body) => request(approvalSchema, 'POST', '/swap', body),
+  getTokenHistory: (mint, range) => request(tokenHistorySchema, 'GET', `/market/${id(mint)}/history?range=${range}`),
   listApprovals: (status) => request(z.array(approvalSchema), 'GET', `/approvals${status ? `?status=${status}` : ''}`),
   getApproval: (approvalId) => request(approvalSchema, 'GET', `/approvals/${id(approvalId)}`),
   prepareApproval: (approvalId, body) => request(ownerSignRequestSchema, 'POST', `/approvals/${id(approvalId)}/prepare`, body),

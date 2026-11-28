@@ -1,7 +1,6 @@
 "use client";
 
 import { Laptop, Link2, QrCode, Smartphone } from "lucide-react";
-import { useHydrated } from "@/hooks/use-hydrated";
 import { useMe } from "@/hooks/use-me";
 import type { WalletSigner } from "@/lib/api/types";
 import { formatRelative } from "@/lib/format";
@@ -19,8 +18,7 @@ const stateText: Partial<Record<WalletSigner["state"], string>> = { pending_add:
 
 /** Owner devices. Each one holds its own key on the smart account. */
 export function DevicesSection() {
-  const { data } = useMe();
-  const me = useHydrated() ? data : undefined;
+  const { data: me } = useMe();
   return (
     <section>
       <SectionTitle>Devices that can approve</SectionTitle>

@@ -1,6 +1,7 @@
 import { ClipboardPaste, ScanLine, Search, X } from "lucide-react";
 import { useRef } from "react";
 import { cn } from "../../chat/format";
+import { useDesktopAutoFocus } from "../../focus";
 import { haptic } from "../hooks";
 import { pressable } from "../primitives";
 import { looksLikeAddress } from "./draft";
@@ -21,6 +22,7 @@ export function RecipientField({
   compact?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
+  useDesktopAutoFocus(input);
   const mono = looksLikeAddress(value);
 
   const paste = async () => {
@@ -52,7 +54,6 @@ export function RecipientField({
       <Search aria-hidden className="size-4 shrink-0 text-muted" />
       <input
         ref={input}
-        autoFocus
         value={value}
         onChange={(e) => onChange(e.target.value)}
         placeholder="Name or address"

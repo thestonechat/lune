@@ -1,4 +1,5 @@
 import type { PairingCreated } from '@lune/core/contracts';
+import type { SwapPair } from '@lune/ui/wallet';
 import { create } from 'zustand';
 
 export type Route =
@@ -14,7 +15,10 @@ export type Route =
   | { name: 'add-device' }
   | { name: 'settings' }
   | { name: 'send' }
-  | { name: 'swap' }
+  /** `pair` opens the form on it (a token's Buy / Sell). */
+  | { name: 'swap'; pair?: SwapPair }
+  /** One token (`id` = its mint): chart, position, Buy / Sell. */
+  | { name: 'token'; id: string }
   | { name: 'receive' };
 
 interface RouterState {

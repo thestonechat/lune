@@ -6,8 +6,9 @@ import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
 import { Sheet } from '@/components/ui/Sheet';
 import { SuccessCheck } from '@/components/ui/SuccessCheck';
-import { PasswordField } from '@/components/ui/TextField';
+import { OwnerProofField } from '@/components/wallet/OwnerProofField';
 import { useUpdateAllowance } from '@/hooks/useAllowance';
+import { useOwnerProof } from '@/hooks/useOwnerProof';
 import { MessageError } from '@/lib/messaging';
 import { fadeUp } from '@/lib/motion';
 import { AllowancePicker } from './AllowancePicker';
@@ -32,7 +33,7 @@ export function AllowanceSheet({ allowance, open, onClose }: AllowanceSheetProps
 function AllowanceForm({ allowance, onClose }: { allowance: Allowance | null; onClose: () => void }) {
   const current = allowance && formatUnits(allowance.periodLimit, allowance.token.decimals);
   const [value, setValue] = useState(current ?? DEFAULT_ALLOWANCE);
-  const [password, setPassword] = useState('');
+  const proof = useOwnerProof();
   const update = useUpdateAllowance();
 
   const periodLimit = allowanceBaseUnits(value);
@@ -40,10 +41,11 @@ function AllowanceForm({ allowance, onClose }: { allowance: Allowance | null; on
   const raising = periodLimit !== null && !!allowance && BigInt(periodLimit) > BigInt(allowance.periodLimit);
   const error = update.error instanceof MessageError && update.error.code === 'wrong_password' ? 'That password is not right.' : (update.error?.message ?? null);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!periodLimit || unchanged || !password) return;
-    update.mutate({ periodLimit, password }, { onSettled: () => setPassword('') });
+    if (!periodLimit || unchanged) return;
+    const given = await proof.get();
+    if (given) update.mutate({ periodLimit, proof: given }, { onSettled: proof.clear });
   };
 
   return (
@@ -57,15 +59,15 @@ function AllowanceForm({ allowance, onClose }: { allowance: Allowance | null; on
           </Button>
         </motion.div>
       ) : (
-        <motion.form key="form" variants={fadeUp} initial="hidden" animate="show" exit="exit" onSubmit={submit} className="grid grid-cols-1 gap-3" noValidate>
+        <motion.form key="form" variants={fadeUp} initial="hidden" animate="show" exit="exit" onSubmit={(e) => void submit(e)} className="grid grid-cols-1 gap-3" noValidate>
           <AllowancePicker value={value} onChange={setValue} />
           {raising && (
             <Callout tone="warning">
               Lune could send up to {formatAllowance(Number(value))} a day without asking — up from {formatAllowance(Number(current))}.
             </Callout>
           )}
-          <PasswordField label="Password" hideLabel autoComplete="current-password" placeholder="Your Lune password" value={password} onChange={(e) => setPassword(e.target.value)} error={error} />
-          <Button type="submit" size="lg" block loading={update.isPending} disabled={!periodLimit || unchanged || !password} icon={<Fingerprint className="size-4" />}>
+          <OwnerProofField proof={proof} error={error} />
+          <Button type="submit" size="lg" block loading={update.isPending} disabled={!periodLimit || unchanged || !proof.ready} icon={<Fingerprint className="size-4" />}>
             {update.isPending ? 'Saving…' : 'Save'}
           </Button>
         </motion.form>

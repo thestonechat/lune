@@ -23,7 +23,7 @@ async function ensureWallet(): Promise<void> {
     await send({ type: 'wallet.setup', password: DEV_PASSWORD, displayName: 'Demo', allowancePerDay: '50000000' });
     return;
   }
-  if (!status.unlocked) await send({ type: 'vault.unlock', password: DEV_PASSWORD });
+  if (!status.unlocked) await send({ type: 'vault.unlock', proof: { password: DEV_PASSWORD } });
 }
 
 interface Scenario {

@@ -9,6 +9,13 @@ loadEnvConfig(fileURLToPath(new URL("../..", import.meta.url)), process.env.NODE
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    // A screen's shell only changes with a deploy: once fetched (lib/prefetch.ts) it serves the whole visit.
+    staleTimes: { static: Infinity },
+    // The app renders in the browser only (components/shell/providers.tsx); dev's instant-navigation check reads
+    // that as a route that cannot render and would report every screen.
+    instantInsights: { validationLevel: "manual-warning" },
+  },
   transpilePackages: ["@lune/agent", "@lune/core", "@lune/db", "@lune/ui"],
   turbopack: {
     rules: {

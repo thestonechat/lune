@@ -1,11 +1,12 @@
 import type { Approval } from '@lune/core/contracts';
 import { Fingerprint } from 'lucide-react';
-import { useState, type FormEvent } from 'react';
+import type { FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
-import { PasswordField } from '@/components/ui/TextField';
 import { useDecideApproval } from '@/hooks/useApprovalDecision';
+import { useOwnerProof } from '@/hooks/useOwnerProof';
 import { MessageError } from '@/lib/messaging';
+import { OwnerProofField } from './OwnerProofField';
 
 interface ApproveSheetProps {
   approval: Approval;
@@ -16,29 +17,31 @@ interface ApproveSheetProps {
   confirmLabel?: string;
 }
 
-/** Password re-entry before the owner key signs. Used by the popup approval screen and chat approval cards. */
+/** Password or Touch ID before the owner key signs. Used by the popup approval screen and chat approval cards. */
 export function ApproveSheet({ approval, open, onClose, onApproved, confirmLabel = 'Approve' }: ApproveSheetProps) {
-  const [password, setPassword] = useState('');
+  const proof = useOwnerProof();
   const { approve } = useDecideApproval(approval.id);
   const error = approve.error instanceof MessageError && approve.error.code === 'wrong_password' ? 'That password is not right.' : (approve.error?.message ?? null);
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    approve.mutate(password, {
+    const given = await proof.get();
+    if (!given) return;
+    approve.mutate(given, {
       onSuccess: (result) => {
-        setPassword('');
+        proof.clear();
         onApproved?.(result);
         onClose();
       },
-      onError: () => setPassword(''),
+      onError: proof.clear,
     });
   };
 
   return (
-    <Sheet open={open} onClose={onClose} title="Confirm with your password" description="Your key never leaves this browser.">
-      <form onSubmit={submit} className="grid gap-3">
-        <PasswordField label="Password" hideLabel autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} error={error} placeholder="Your Lune password" />
-        <Button type="submit" size="lg" block loading={approve.isPending} disabled={!password} icon={<Fingerprint className="size-4" />}>
+    <Sheet open={open} onClose={onClose} title={proof.touchId ? 'Confirm with Touch ID' : 'Confirm with your password'} description="Your key never leaves this browser.">
+      <form onSubmit={(e) => void submit(e)} className="grid gap-3">
+        <OwnerProofField proof={proof} error={error} />
+        <Button type="submit" size="lg" block loading={approve.isPending} disabled={!proof.ready} icon={<Fingerprint className="size-4" />}>
           {approve.isPending ? 'Signing…' : confirmLabel}
         </Button>
       </form>

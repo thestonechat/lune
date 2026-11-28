@@ -1,6 +1,7 @@
 import { ArrowDownUp } from "lucide-react";
 import { useEffect, useRef } from "react";
 import { cn } from "../../chat/format";
+import { useDesktopAutoFocus } from "../../focus";
 import { type AmountUnit, groupEntry } from "../amount";
 import { haptic } from "../hooks";
 import { pressable } from "../primitives";
@@ -33,6 +34,8 @@ interface AmountDisplayProps {
 /** Send's centered amount, with the USD ⇄ token chip under it. */
 export function AmountDisplay({ entry, unit, symbol, converted, onToggleUnit, insufficient, compact = false, editable }: AmountDisplayProps) {
   const box = useRef<HTMLDivElement>(null);
+  const field = useRef<HTMLInputElement>(null);
+  useDesktopAutoFocus(field, !!editable);
   const previous = useRef(entry);
 
   useEffect(() => {
@@ -61,7 +64,7 @@ export function AmountDisplay({ entry, unit, symbol, converted, onToggleUnit, in
               {text || "0"}
             </span>
             <input
-              autoFocus
+              ref={field}
               inputMode="decimal"
               size={1}
               enterKeyHint="next"

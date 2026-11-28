@@ -18,7 +18,7 @@ interface ConfirmPanelProps {
   onCancel: () => void;
 }
 
-/** "Confirm with your password" — the contact save only happens once the owner's key signs it inside the frame. */
+/** "Confirm it's you" (password or Touch ID, in the frame) — the contact save only happens once the owner's key signs it. */
 export function ConfirmPanel({ name, approvalId, onHint, onCancel }: ConfirmPanelProps) {
   const frame = useRef<HTMLIFrameElement>(null);
   const [height, setHeight] = useState(INITIAL_HEIGHT);
@@ -36,7 +36,7 @@ export function ConfirmPanel({ name, approvalId, onHint, onCancel }: ConfirmPane
   return (
     <div className="grid gap-3">
       <div className="grid gap-0.5">
-        <p className="text-[15px] leading-5 font-medium">Confirm with your password</p>
+        <p className="text-[15px] leading-5 font-medium">Confirm it’s you</p>
         <p className="text-[13px] leading-5 text-muted">
           Saving <span className="font-medium text-ink [overflow-wrap:anywhere]">{name}</span>. Only you can add contacts.
         </p>
@@ -44,7 +44,9 @@ export function ConfirmPanel({ name, approvalId, onHint, onCancel }: ConfirmPane
       <iframe
         ref={frame}
         src={`${FRAME_URL}?approval=${encodeURIComponent(approvalId)}`}
-        title="Confirm with your Lune password"
+        title="Confirm in Lune"
+        // Touch ID (WebAuthn) runs inside the frame, in the extension's origin.
+        allow="publickey-credentials-get"
         // Cross-origin frames can't autofocus themselves; focusing the frame lets it move focus to the password field.
         onLoad={() => frame.current?.focus()}
         style={{ height }}

@@ -4,15 +4,17 @@ import { ArrowDownUp } from 'lucide-react';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
-import { PasswordField } from '@/components/ui/TextField';
+import { OwnerProofField } from '@/components/wallet/OwnerProofField';
 import { useDecideApproval } from '@/hooks/useApprovalDecision';
+import { useOwnerProof, type OwnerProofState } from '@/hooks/useOwnerProof';
 import { MessageError } from '@/lib/messaging';
+import type { OwnerProof } from '@/lib/vault/vault';
 
 /**
- * Review swap: the terms, then the password. The approval is made when Review is tapped; until it exists the form's
- * quote shows and the password slot shimmers. Before its quote runs out it is renewed in the background (the numbers
+ * Review swap: the terms, then the password or Touch ID. The approval is made when Review is tapped; until it exists
+ * the form's quote shows and the password slot shimmers. Before its quote runs out it is renewed in the background (the numbers
  * tick to the new one). A signature refused because the quote ran out or moved is renewed and signed again with the
- * same password, unless what arrives changed enough to ask again.
+ * same proof, unless what arrives changed enough to ask again.
  */
 export function SwapReviewSheet({
   session,
@@ -27,14 +29,17 @@ export function SwapReviewSheet({
 }) {
   const { proposal, creating, error } = session;
   const shown = proposal?.quote ?? quote;
-  const [password, setPassword] = useState('');
-  /** A signature was refused as outdated: sign the renewed approval with the same password. */
+  const proof = useOwnerProof();
+  /** The proof last signed with: an outdated refusal signs the renewed approval with it. */
+  const [lastProof, setLastProof] = useState<OwnerProof | null>(null);
+  /** A signature was refused as outdated: sign the renewed approval with the same proof. */
   const [resign, setResign] = useState(false);
   const [wasOpen, setWasOpen] = useState(session.open);
   if (wasOpen !== session.open) {
     setWasOpen(session.open);
     if (!session.open) {
-      setPassword('');
+      proof.clear();
+      setLastProof(null);
       setResign(false);
     }
   }
@@ -54,8 +59,9 @@ export function SwapReviewSheet({
                 key={proposal.approval.id}
                 proposal={proposal}
                 session={session}
-                password={password}
-                onPassword={setPassword}
+                proof={proof}
+                lastProof={lastProof}
+                onLastProof={setLastProof}
                 resign={resign}
                 onResign={setResign}
                 onSwapped={onSwapped}
@@ -72,20 +78,22 @@ export function SwapReviewSheet({
 
 const isOutdated = (error: Error | null) => error instanceof MessageError && (error.code === 'expired' || error.code === 'conflict');
 
-/** The password signs one approval, renewed in the background shortly before its quote runs out. */
+/** The password or Touch ID signs one approval, renewed in the background shortly before its quote runs out. */
 function SignSwap({
   proposal,
   session,
-  password,
-  onPassword,
+  proof,
+  lastProof,
+  onLastProof,
   resign,
   onResign,
   onSwapped,
 }: {
   proposal: SwapProposal<Approval>;
   session: SwapSession<Approval>;
-  password: string;
-  onPassword: (password: string) => void;
+  proof: OwnerProofState;
+  lastProof: OwnerProof | null;
+  onLastProof: (proof: OwnerProof | null) => void;
   resign: boolean;
   onResign: (resign: boolean) => void;
   onSwapped: (proposal: SwapProposal<Approval>, approval: Approval) => void;
@@ -101,9 +109,10 @@ function SignSwap({
     if (renew) requote();
   }, [renew, requote]);
 
-  const sign = () => {
+  const sign = (given: OwnerProof) => {
     session.signingStarted();
-    approve.mutate(password, {
+    onLastProof(given);
+    approve.mutate(given, {
       onSuccess: (approval) => {
         if (approval.status !== 'failed') return onSwapped(proposal, approval);
         session.signingEnded();
@@ -114,7 +123,10 @@ function SignSwap({
         if (isOutdated(error)) {
           onResign(true);
           requote();
-        } else onPassword('');
+        } else {
+          proof.clear();
+          onLastProof(null);
+        }
       },
     });
   };
@@ -125,7 +137,7 @@ function SignSwap({
     if (!resign || resigned.current) return;
     resigned.current = true;
     onResign(false);
-    if (!session.moved && password) sign();
+    if (!session.moved && lastProof) sign(lastProof);
   });
 
   const wrongPassword = approve.error instanceof MessageError && approve.error.code === 'wrong_password';
@@ -139,25 +151,17 @@ function SignSwap({
     );
   }
 
-  const submit = (e: FormEvent) => {
+  const submit = async (e: FormEvent) => {
     e.preventDefault();
-    sign();
+    const given = await proof.get();
+    if (given) sign(given);
   };
   const busy = approve.isPending || resign || isOutdated(approve.error);
   return (
-    <form onSubmit={submit} className="grid gap-2.5">
+    <form onSubmit={(e) => void submit(e)} className="grid gap-2.5">
       {session.moved && !busy && <PriceMoved />}
-      <PasswordField
-        label="Password"
-        hideLabel
-        autoComplete="current-password"
-        value={password}
-        onChange={(e) => onPassword(e.target.value)}
-        error={wrongPassword ? 'That password is not right.' : null}
-        placeholder="Your Lune password"
-        autoFocus
-      />
-      <Button type="submit" size="lg" block loading={busy} disabled={!password} icon={<ArrowDownUp className="size-4" />}>
+      <OwnerProofField proof={proof} autoFocus error={wrongPassword ? 'That password is not right.' : null} />
+      <Button type="submit" size="lg" block loading={busy} disabled={!proof.ready} icon={<ArrowDownUp className="size-4" />}>
         {busy ? 'Swapping…' : 'Swap'}
       </Button>
     </form>

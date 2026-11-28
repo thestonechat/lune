@@ -12,6 +12,20 @@ export function parseSolanaAddress(text: string): SolanaAddress | null {
   }
 }
 
+/** Base58 runs of address length that are not part of a longer base58 word. */
+const ADDRESS_RUN = /(?<![1-9A-HJ-NP-Za-km-z])[1-9A-HJ-NP-Za-km-z]{32,44}(?![1-9A-HJ-NP-Za-km-z])/g;
+
+/** Every valid Solana address in `text`, with where it starts. */
+export function findAddresses(text: string): { address: SolanaAddress; index: number }[] {
+  return [...text.matchAll(ADDRESS_RUN)].flatMap((match) => {
+    const address = parseSolanaAddress(match[0]);
+    return address ? [{ address, index: match.index }] : [];
+  });
+}
+
+/** `text` with every valid Solana address in it replaced by `mark`. */
+export const maskAddresses = (text: string, mark: string) => text.replace(ADDRESS_RUN, (run) => (parseSolanaAddress(run) ? mark : run));
+
 export interface KnownAddress {
   name: string;
   address: string;

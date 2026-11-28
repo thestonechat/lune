@@ -4,7 +4,6 @@ import { X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useId, useLayoutEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useHydrated } from "@/hooks/use-hydrated";
 import { duration, sheetSpring } from "./motion";
 
 /** Bottom sheet with scrim, Escape-to-close and focus return. Closes when its route is hidden (Activity). */
@@ -12,7 +11,6 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
   const titleId = useId();
   const panel = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
-  const mounted = useHydrated();
 
   useEffect(() => {
     closeRef.current = onClose;
@@ -34,7 +32,6 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     };
   }, [open]);
 
-  if (!mounted) return null;
   return createPortal(
     <AnimatePresence>
       {open && (

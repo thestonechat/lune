@@ -15,6 +15,7 @@ import {
   type ResponseMap,
 } from '@/lib/messaging';
 import { WrongPasswordError } from '@/lib/vault/crypto';
+import { TouchIdFailedError } from '@/lib/vault/touchId';
 import * as vault from '@/lib/vault/vault';
 import { approveJoin, joinStatus, leaveJoin, startJoin } from './join';
 import { reauthenticate, requireUnlocked, setupWallet, signApproval } from './owner';
@@ -40,13 +41,13 @@ const API_ERROR_CODES: Partial<Record<ApiRequestError['code'], ErrorCode>> = {
  */
 export type Trust = 'page' | 'frame' | 'content';
 
-export function trustOf(sender: Sender): Trust {
+function trustOf(sender: Sender): Trust {
   if (sender.id !== browser.runtime.id) throw new MessageError('Unknown sender', 'forbidden');
   if (!sender.url?.startsWith(browser.runtime.getURL('/'))) return 'content';
   return sender.tab && sender.frameId !== 0 ? 'frame' : 'page';
 }
 
-export function assertAllowed(request: Request, trust: Trust): void {
+function assertAllowed(request: Request, trust: Trust): void {
   if (trust === 'content' && !CONTENT_SCRIPT_ALLOWED.has(request.type)) throw new MessageError('Not allowed from a web page', 'forbidden');
   if (trust === 'frame' && !EMBEDDED_FRAME_ALLOWED.has(request.type)) throw new MessageError('Not allowed from an embedded frame', 'forbidden');
 }
@@ -82,8 +83,18 @@ type Handlers = {
 
 const handlers: Handlers = {
   'vault.status': () => vault.status(),
-  'vault.unlock': async ({ password }) => {
-    await vault.unlock(password);
+  'vault.unlock': async ({ proof }) => {
+    await vault.unlock(proof);
+    return vault.status();
+  },
+  'vault.checkPassword': ({ password }) => vault.verifyPassword(password),
+  'touchId.request': () => vault.touchIdRequest(),
+  'touchId.enroll': async ({ password, credentialId, salt, prf }) => {
+    await vault.enrollTouchId(password, credentialId, salt, prf);
+    return vault.status();
+  },
+  'touchId.disable': async () => {
+    await vault.disableTouchId();
     return vault.status();
   },
   'vault.lock': async () => {
@@ -99,40 +110,42 @@ const handlers: Handlers = {
     await setupWallet(password, displayName, allowancePerDay);
     return vault.status();
   },
-  'approval.approve': async ({ approvalId, password }, trust) => {
+  'approval.approve': async ({ approvalId, proof }, trust) => {
     if (trust === 'frame') await requireContactApproval(approvalId);
-    await reauthenticate(password);
-    return signApproval(approvalId);
+    await reauthenticate(proof);
+    const signed = await signApproval(approvalId);
+    // Only contact saves earn a grace; payments, allowance changes and devices always ask.
+    if (CONTACT_KINDS.has(signed.payload.kind)) await vault.startContactGrace();
+    return signed;
   },
   'approval.reject': ({ approvalId }) => api.rejectApproval(approvalId),
   'join.start': ({ label, password }) => startJoin(label, password),
   'join.status': () => joinStatus(),
   'join.leave': () => leaveJoin(),
-  'join.approve': ({ code, password }) => approveJoin(code, password),
+  'join.approve': ({ code, proof }) => approveJoin(code, proof),
   'contacts.check': ({ address }) => api.checkAddress({ address: requireAddress(address) }),
   'contacts.save': async ({ name, address, sourceUrl }, trust, sender) => {
     const parsed = requireAddress(address);
     if (trust === 'content') {
       // A click inside a web page is not proof of intent (overlays, clickjacking): only create the approval here.
-      // The owner confirms it by typing their password into unlock-frame.html (extension origin) → approval.approve.
-      return api.saveContact({ name, address: parsed, source: 'extension', sourceUrl: pageUrl(sender) ?? undefined });
+      // The owner confirms it in unlock-frame.html (extension origin) → approval.approve — unless they did so for a
+      // contact save in the last 5 minutes, which they chose to let through.
+      const saved = await api.saveContact({ name, address: parsed, source: 'extension', sourceUrl: pageUrl(sender) ?? undefined });
+      return (await vault.contactGraceActive()) ? { ...saved, approval: await signApproval(saved.approval.id) } : saved;
     }
     await requireUnlocked();
     const saved = await api.saveContact({ name, address: parsed, source: 'manual', sourceUrl: sourceUrl ?? undefined });
     return { ...saved, approval: await signApproval(saved.approval.id) };
   },
   'contacts.saveStatus': async ({ approvalId }) => ({ status: (await requireContactApproval(approvalId)).status }),
+  'contacts.suggestName': ({ context }) => api.suggestContactName(context),
   'contacts.removeAddress': async ({ addressId }) => {
     await requireUnlocked();
     return signApproval((await api.removeContactAddress(addressId)).id);
   },
-  'allowance.update': async ({ periodLimit, password }) => {
-    await reauthenticate(password);
+  'allowance.update': async ({ periodLimit, proof }) => {
+    await reauthenticate(proof);
     return signApproval((await api.updateAllowance({ periodLimit, periodSeconds: 86_400 })).id);
-  },
-  'agent.askAbout': async ({ selection, url, title }, trust, sender) => {
-    await stageAskContext({ selection, url: trust === 'content' ? pageUrl(sender) : url, title: trust === 'content' ? (sender.tab?.title ?? title) : title });
-    return { opened: true };
   },
 };
 
@@ -143,6 +156,7 @@ export async function handle(request: Request, sender: Sender): Promise<unknown>
     return await (handlers[request.type] as (r: Request, t: Trust, s: Sender) => Promise<unknown>)(request, trust, sender);
   } catch (error) {
     if (error instanceof WrongPasswordError) throw new MessageError('That password is not right', 'wrong_password');
+    if (error instanceof TouchIdFailedError) throw new MessageError("Touch ID didn't open Lune's key. Use your password.", 'forbidden');
     if (error instanceof vault.VaultLockedError) throw new MessageError('Unlock Lune to continue', 'locked');
     if (error instanceof ApiRequestError) throw new MessageError(error.message, API_ERROR_CODES[error.code] ?? 'failed');
     throw error;

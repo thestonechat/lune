@@ -60,7 +60,7 @@ function StoppedCard({ title, children, footer }: { title: string; children: Rea
   );
 }
 
-/** A transaction Lune signed: confirmed (green glow), or refused (by the on-chain daily cap or otherwise). */
+/** A transaction Lune signed: confirmed (green glow), or refused (by the on-chain daily cap or otherwise). A swap also says what it bought and Lune's fee. */
 export function TxResultWidget({ widget: w, TxLink }: { widget: TxResult; TxLink?: TxLink }) {
   if (w.status === "failed") {
     return (
@@ -73,13 +73,19 @@ export function TxResultWidget({ widget: w, TxLink }: { widget: TxResult; TxLink
           </LinkRow>
         }
       >
-        <Attempt verb="Failed to send" amount={w.amount} counterparty={w.counterparty} because={w.blockedByChain ? "it's over your daily cap" : undefined} />
+        <Attempt verb={w.bought ? "Failed to swap" : "Failed to send"} amount={w.amount} counterparty={w.counterparty} because={w.blockedByChain ? "it's over your daily cap" : undefined} />
       </StoppedCard>
     );
   }
   return (
     <Card glow="ok">
       {w.amount && <SentAmount money={w.amount} />}
+      {w.bought && (
+        <p className="mt-2 text-[14px] text-muted">
+          Swapped for <span className="font-mono font-medium text-ink">{formatMoney(w.bought)}</span>
+          {w.fee && ` · Lune fee ${formatMoney(w.fee)}`}
+        </p>
+      )}
       {w.counterparty && (
         <p className="mt-2 flex min-w-0 items-center gap-1.5 text-[14px] text-muted">
           Sent to <Recipient counterparty={w.counterparty} />

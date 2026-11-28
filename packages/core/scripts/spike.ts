@@ -190,7 +190,7 @@ await step("fund the vault with 200 tUSD", "confirmed", () => sendTokens(ctx, ba
 
 // 2. The owner grants the AI its allowance — the one limit the chain enforces.
 await step("owner (device) grants the AI 50 tUSD/day", "confirmed", () =>
-  asOwner(device, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(50), periodSeconds: DAY }),
+  asOwner(device, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(50), periodSeconds: DAY, sells: [] }),
 );
 
 // 3. Inside the cap the AI key can pay any address. Over it the chain refuses — sent with skipPreflight so the refusal lands.
@@ -206,7 +206,7 @@ const vaultTokens = tokenAccountOf(mintKey, vault);
 const recipientTokens = tokenAccountOf(mintKey, new PublicKey(state.recipient));
 const throughAccount = (...inner: TransactionInstruction[]) => getSignInstructions(swig, aiRoleId, inner, false, payer);
 const send = (amount: number) => createTransferInstruction(vaultTokens, recipientTokens, vault, TUSD(amount));
-const biggerAllowance = aiRoleActions([{ mint: mintKey, recurringAmount: TUSD(1_000_000), window: toSlots(DAY) }]);
+const biggerAllowance = aiRoleActions([{ mint: mintKey, recurringAmount: TUSD(1_000_000), window: toSlots(DAY) }], [], bank.publicKey);
 const attempts: [string, TransactionInstruction[]][] = [
   ["send the rest of the cap twice in one transaction", await throughAccount(send(30), send(30))],
   ["send 100 tUSD with the other transfer instruction", await throughAccount(createTransferCheckedInstruction(vaultTokens, mintKey, recipientTokens, vault, TUSD(100), 6))],
@@ -231,7 +231,7 @@ await step("owner (passkey, WebAuthn assertion) approves the 100 tUSD payment", 
   asOwner(passkey, { kind: "transfer", mint, to: state.recipient, amount: TUSD(100) }),
 );
 await step("owner (passkey) changes the AI's daily cap to 20 tUSD", "confirmed", () =>
-  asOwner(passkey, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(20), periodSeconds: DAY }),
+  asOwner(passkey, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(20), periodSeconds: DAY, sells: [] }),
 );
 for (const amount of [30, 10]) {
   const simulation = await simulateTransfer(ctx, wallet.account, aiKey, { mint, to: state.recipient, amount: TUSD(amount) });
@@ -251,7 +251,7 @@ await step("owner (device) removes the spare owner key", "confirmed", async () =
 //    lets any browser add its own. The account program must accept the assertion all the same — with the largest
 //    transaction an owner sends (a payment that also opens the recipient's token account) still fitting.
 await step("owner (passkey, Chrome's extra clientDataJSON key) changes the AI's daily cap", "confirmed", () =>
-  asOwner(passkey, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(20), periodSeconds: DAY }, CHROME_EXTRA),
+  asOwner(passkey, { kind: "set_allowance", aiKey, mint, perPeriod: TUSD(20), periodSeconds: DAY, sells: [] }, CHROME_EXTRA),
 );
 const newcomer = (state.newcomer ??= toAddress(Keypair.generate().publicKey));
 saveState();

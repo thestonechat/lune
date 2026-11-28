@@ -1,5 +1,5 @@
 /** Owner-signed actions. Background only: this is where the vault key meets the API (prepare → sign → submit). */
-import { ownerConfirmationMessage, type Approval, type OwnerSigner, type OwnerSignRequest } from '@lune/core/contracts';
+import { ownerConfirmationMessage, type Approval, type OnboardingResponse, type OwnerSigner, type OwnerSignRequest } from '@lune/core/contracts';
 import { asSolanaAddress, type SolanaAddress } from '@lune/core/types';
 import { base64 } from '@scure/base';
 import { writeToken } from '@/lib/api/auth';
@@ -7,6 +7,7 @@ import { api } from '@/lib/api/client';
 import { clearCache } from '@/lib/query-cache';
 import { MessageError } from '@/lib/messaging';
 import * as vault from '@/lib/vault/vault';
+import { settingUp } from './session';
 
 const utf8 = new TextEncoder();
 /** Lune's text-message prefixes (login challenges, owner confirmations) — never valid inside a transaction signature request. */
@@ -47,9 +48,9 @@ export async function requireUnlocked(): Promise<void> {
   await vault.touch();
 }
 
-/** Proves the owner is present: unlocks if needed, otherwise re-checks the password. */
-export function reauthenticate(password: string): Promise<void> {
-  return vault.reauthenticate(password);
+/** Proves the owner is present: unlocks if needed, otherwise re-checks the proof. */
+export function reauthenticate(proof: vault.OwnerProof): Promise<void> {
+  return vault.reauthenticate(proof);
 }
 
 /** Signs and submits what the server asked this device to sign for `approval` (from prepare, or a one-shot accept). */
@@ -76,18 +77,23 @@ export async function signApproval(approvalId: string): Promise<Approval> {
  * Onboarding: owner key → smart account → AI allowance. Resumable at every step: an existing key is unlocked with the
  * same password, an existing wallet is not created twice, and the allowance is (re)granted until it matches.
  */
-export async function setupWallet(password: string, displayName: string, allowancePerDay: string): Promise<void> {
-  if (await vault.exists()) await vault.unlock(password);
-  else {
+/** Creates the account (with a new key when `password` is given). The caller keeps the session it returns. */
+async function onboard(password: string | null, displayName: string, allowancePerDay: string): Promise<OnboardingResponse> {
+  if (password !== null) {
     await vault.create(password);
     // A session or cached data from an earlier key belongs to another wallet.
     await Promise.all([writeToken(null), clearCache()]);
   }
+  const publicKey = await requirePublicKey();
+  return api.onboard({ displayName, owner: { type: 'device', publicKey }, label: 'Browser extension', periodLimit: allowancePerDay });
+}
 
-  if (!(await api.getWallet())) {
-    const publicKey = await requirePublicKey();
-    const onboarding = await api.onboard({ displayName, owner: { type: 'device', publicKey }, label: 'Browser extension', periodLimit: allowancePerDay });
-    await writeToken(onboarding.session.token);
+export async function setupWallet(password: string, displayName: string, allowancePerDay: string): Promise<void> {
+  const resuming = await vault.exists();
+  if (resuming) await vault.unlock({ password });
+  // A fresh key has no wallet: no need to ask (a login attempt) before onboarding.
+  if (!resuming || !(await api.getWallet())) {
+    const onboarding = await settingUp(onboard(resuming ? null : password, displayName, allowancePerDay), (o) => o.session);
     await signApproval(onboarding.approval.id);
   }
   if ((await api.getAllowance())?.periodLimit === allowancePerDay) return;

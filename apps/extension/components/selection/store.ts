@@ -1,7 +1,7 @@
+import type { LookalikeCheck, SuggestNameRequest } from '@lune/core/contracts';
 import type { SolanaAddress } from '@lune/core/types';
 import { create } from 'zustand';
 import { parseSolanaAddress } from '@/lib/address';
-import { send } from '@/lib/messaging';
 import type { SaveStep } from './useSaveFlow';
 
 /** The page the card was opened on — `location` in content scripts, a stand-in in the playground. */
@@ -19,8 +19,14 @@ export interface CardRequest {
   /** Live range the card follows on scroll; null = top-right fallback. */
   range: Range | null;
   page: PageInfo;
+  /** Page text around the address, for the name suggestion. */
+  nameContext?: SuggestNameRequest | null;
+  /** The contacts check the chip already ran: the card starts from it instead of checking again. */
+  check?: LookalikeCheck;
   /** Opened from the in-page chip — the card grows out of it instead of popping in. */
   fromChip?: boolean;
+  /** The page selection to put back when the card is closed from inside (the other chips come back with it). */
+  restore?: Range;
   /** Skips the address check and starts in this step (playground screenshots). */
   initialStep?: SaveStep;
 }
@@ -41,16 +47,6 @@ export const useSelectionCard = create<SelectionCardState>((set) => ({
 }));
 
 export const currentPage = (): PageInfo => ({ url: location.href, title: document.title });
-
-/**
- * Hands the text to the side panel. Call straight from a click handler: the background opens the panel inside this
- * user gesture, which browsers require.
- */
-export function askLune(text: string, page: PageInfo): void {
-  send({ type: 'agent.askAbout', selection: text.slice(0, 4000), url: page.url.slice(0, 2048) || null, title: page.title.slice(0, 512) || null }).catch(() => {
-    // Best effort: there is nothing useful to show in the page if the hand-off fails.
-  });
-}
 
 /** The current page selection as a detached range (it stays valid after the selection collapses). */
 export function currentSelectionRange(): Range | null {

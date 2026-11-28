@@ -115,6 +115,9 @@ export const widgetSchema = z.discriminatedUnion("type", [
     explorerUrl: z.url(),
     amount: moneySchema.nullable(),
     counterparty: counterpartySchema.nullable(),
+    /** A swap only: what `amount` bought, and Lune's fee, which is part of `amount`. These are the amounts that were traded. */
+    bought: moneySchema.optional(),
+    fee: moneySchema.optional(),
     blockedByChain: z.boolean(),
     error: z.string().nullable(),
   }),

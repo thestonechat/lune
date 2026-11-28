@@ -1,6 +1,7 @@
 /** Plain-words descriptions for the approval card. */
 import type { ApprovalPayload, RuleParams } from '@lune/core/contracts';
 import { formatMoney, formatUsd, shortAddress } from '@/lib/format';
+import { swapSide } from '@/components/wallet/approvalMeta';
 
 export function cadence(seconds: number): string {
   if (seconds === 3_600) return 'every hour';
@@ -22,12 +23,17 @@ export function describeRule(params: RuleParams): string {
   }
 }
 
-export function describeApproval(payload: ApprovalPayload): { title: string; detail: string | null; confirm: string } {
+/** `base`: the wallet's main token mint, for how a swap reads (see `swapSide`). */
+export function describeApproval(payload: ApprovalPayload, base?: string | null): { title: string; detail: string | null; confirm: string } {
   switch (payload.kind) {
     case 'payment':
       return { title: `Send ${formatMoney(payload.amount)} to ${payload.to.name ?? shortAddress(payload.to.address)}`, detail: payload.memo, confirm: 'Approve & send' };
-    case 'swap':
-      return { title: `Buy ${formatMoney(payload.buy)}`, detail: `For ${formatMoney(payload.sell)} · ${payload.route}`, confirm: 'Approve swap' };
+    case 'swap': {
+      const side = swapSide(payload.sell, payload.buy, base);
+      if (side === 'buy') return { title: `Buy ${formatMoney(payload.buy)}`, detail: `For ${formatMoney(payload.sell)} · ${payload.route}`, confirm: 'Approve swap' };
+      if (side === 'sell') return { title: `Sell ${formatMoney(payload.sell)}`, detail: `For ${formatMoney(payload.buy)} · ${payload.route}`, confirm: 'Approve swap' };
+      return { title: `Swap ${payload.sell.token.symbol} → ${payload.buy.token.symbol}`, detail: `${formatMoney(payload.sell)} for ${formatMoney(payload.buy)} · ${payload.route}`, confirm: 'Approve swap' };
+    }
     case 'create_rule':
       return { title: payload.name, detail: describeRule(payload.params), confirm: 'Approve rule' };
     case 'add_contact_address':

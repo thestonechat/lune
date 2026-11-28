@@ -1,8 +1,9 @@
 "use client";
 
 import { SearchX } from "lucide-react";
-import { use, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { useActivityItem } from "@/hooks/use-activity";
+import { useRouteParam } from "@/hooks/use-route-param";
 import { ApiError } from "@/lib/api/errors";
 import { ButtonLink } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -37,8 +38,8 @@ export function ActivityDetailSkeleton() {
   );
 }
 
-export function ActivityDetailScreen({ params }: { params: Promise<{ id: string }> }) {
-  const { id } = use(params);
+export function ActivityDetailScreen() {
+  const id = useRouteParam("id");
   const { data: item, error } = useActivityItem(id);
   if (!item && !error) return <ActivityDetailSkeleton />;
   return (

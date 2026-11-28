@@ -24,7 +24,7 @@ import { aiSigner, chain, defaultToken, loadWallet, toToken, type TokenRow, type
 /** Who is acting: a chat run (its approval card follows the owner's decision) or a rule on the schedule. */
 export type Origin = { agentRunId: string | null; unattended?: boolean };
 
-type TransactionRow = typeof transactions.$inferSelect;
+export type TransactionRow = typeof transactions.$inferSelect;
 type NewTransaction = Pick<
   typeof transactions.$inferInsert,
   "kind" | "direction" | "signer" | "tokenId" | "amount" | "counterpartyAddress" | "contactId" | "memo" | "boughtTokenId" | "boughtAmount" | "feeAmount"
@@ -98,8 +98,8 @@ export async function sendWithAiKey(
   return row;
 }
 
-/** A recorded transaction as the chat's receipt — or, when nothing ever left the server, as a refusal. */
-export function toOutcome(row: TransactionRow, amount: Money, counterparty: Counterparty | null): ActionOutcome {
+/** A recorded transaction as the chat's receipt — or, when nothing ever left the server, as a refusal. `swap` = what a swap bought and Lune's fee on it. */
+export function toOutcome(row: TransactionRow, amount: Money, counterparty: Counterparty | null, swap?: { bought: Money; fee: Money }): ActionOutcome {
   const overLimit = row.errorCode === "limit_exceeded";
   const error = overLimit ? "Over the AI key's on-chain spending limit." : (row.errorMessage ?? "The network did not confirm it.");
   if (!row.signature) return { kind: "blocked", blocked: { reason: overLimit ? "limit_exceeded" : "other", message: error, amount, counterparty } };
@@ -112,6 +112,7 @@ export function toOutcome(row: TransactionRow, amount: Money, counterparty: Coun
       explorerUrl: explorerUrl("tx", row.signature, chain().network),
       amount,
       counterparty,
+      ...swap,
       blockedByChain: failed && overLimit,
       error: failed ? error : null,
     },

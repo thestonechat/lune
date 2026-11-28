@@ -39,12 +39,15 @@ export function useSwapQuote(request: SwapQuoteRequest | null, paused: boolean):
     loading: !!request && (typing || fresh),
     refreshing: !!request && query.isFetching && !fresh,
     stale: typing || query.isPlaceholderData,
-    error: settled && query.isError && !query.isFetching ? (isApiError(query.error, "not_found") ? QUOTE_ERRORS.noRoute : QUOTE_ERRORS.unavailable) : null,
+    error: settled && query.isError && !query.isFetching ? (isRefusedPair(query.error) ? QUOTE_ERRORS.noRoute : QUOTE_ERRORS.unavailable) : null,
     secondsLeft,
     totalSeconds: data ? Math.max(1, Math.round((Date.parse(data.expiresAt) - query.dataUpdatedAt) / 1000)) : 0,
     refresh: () => void refetch(),
   };
 }
+
+/** No route, or a pair the server won't trade (any pair the form allows that the pool doesn't): "No route for this pair". */
+const isRefusedPair = (error: unknown) => isApiError(error, "not_found") || isApiError(error, "invalid_request");
 
 /** The quote ran out or the market moved past it: ask again rather than show an error. */
 export const isOutdatedQuote = (error: unknown) => isApiError(error, "expired") || isApiError(error, "conflict");

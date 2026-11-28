@@ -25,7 +25,7 @@ export function OnboardingGate({ children }: { children: ReactNode }) {
     if (signedOut) router.replace("/welcome");
   }, [signedOut, router]);
 
-  // Children always render (keeps the page in the prerendered shell); the overlay just covers them.
+  // Children always render (their data loads meanwhile); the overlay just covers them.
   return (
     <>
       {children}

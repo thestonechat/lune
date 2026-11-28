@@ -2,7 +2,7 @@
  * MOCK Send and Swap (POST /api/send, /api/swap/tokens, /api/swap/quote, /api/swap) with the server's shapes. Both create
  * an approval the owner signs; `executeApproval` moves the balances once it is signed.
  */
-import type { Token, Warning } from '@lune/core/contracts';
+import type { HistoryRange, Token, TokenHistory, Warning } from '@lune/core/contracts';
 import type { SwapQuote, SwapToken } from '@lune/ui/wallet';
 import type { LuneApi } from '../client';
 import { ApiRequestError } from '../http';
@@ -45,7 +45,29 @@ function convert(amount: bigint, sell: Token, buy: Token): bigint {
   return (usdMicros * 10n ** BigInt(buy.decimals)) / BigInt(Math.round(priceOf(buy) * 1e6));
 }
 
-export const walletFlowsMock: Pick<LuneApi, 'createSend' | 'listSwapTokens' | 'quoteSwap' | 'createSwap'> = {
+const RANGE_MS: Record<HistoryRange, number> = { '1h': 3_600_000, '1d': 86_400_000, '1w': 7 * 86_400_000, '1m': 30 * 86_400_000 };
+
+/** A calm, repeatable walk that ends on the mock price (the dollar token stays flat). */
+function mockHistory(token: Token, range: HistoryRange): TokenHistory {
+  const now = Date.now();
+  const sol = token.mint === SOL.mint;
+  const end = sol ? SOL_PRICE_USD : 1;
+  const seed = range.charCodeAt(1);
+  const points = Array.from({ length: 96 }, (_, i) => {
+    const k = 1 - i / 95;
+    const wave = Math.sin(i / 7 + seed) * 0.6 + Math.sin(i / 2.3 + seed * 3) * 0.25 - 0.3;
+    return { t: now - k * RANGE_MS[range], price: end * (1 + (sol ? 0.04 : 0) * k * wave) };
+  });
+  const prices = points.map((p) => p.price);
+  return { range, points, change: (end / (prices[0] ?? end) - 1) * 100, high: Math.max(...prices), low: Math.min(...prices), priceUsd: end, change24hPct: sol ? 2.4 : 0 };
+}
+
+export const walletFlowsMock: Pick<LuneApi, 'createSend' | 'listSwapTokens' | 'quoteSwap' | 'createSwap' | 'getTokenHistory'> = {
+  async getTokenHistory(mint, range) {
+    await latency();
+    return mockHistory(routed(mint), range);
+  },
+
   async createSend({ to, amount, mint, memo }) {
     await latency(450);
     const token = tokenOf(mint);

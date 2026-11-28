@@ -5,8 +5,8 @@
  *   const session = await requireSession(request);   // throws 401 → use inside `route(...)`
  */
 import { createHash, randomBytes } from "node:crypto";
-import type { Session, SessionKind, SessionToken } from "@lune/core/contracts";
-import { db, sessions } from "@lune/db";
+import { TIMEZONE_HEADER, type Session, type SessionKind, type SessionToken } from "@lune/core/contracts";
+import { db, sessions, users } from "@lune/db";
 import { and, desc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { ApiFailure, iso, isoOrNull } from "./http";
 
@@ -27,6 +27,25 @@ const toSession = (row: typeof sessions.$inferSelect): Session => ({
 
 const live = and(isNull(sessions.revokedAt), or(isNull(sessions.expiresAt), gt(sessions.expiresAt, sql`now()`)));
 
+/**
+ * The clock the user lives by, as the device opening a session reports it: daily rules and the agent's sense of time
+ * run on `users.timezone`. Kept only when it is an IANA zone that both this runtime and Postgres know; with anything
+ * else the user keeps the zone they had, Asia/Tbilisi (the column's default) to begin with.
+ */
+async function rememberTimezone(userId: string, zone: string | null | undefined): Promise<void> {
+  if (!zone) return;
+  try {
+    new Intl.DateTimeFormat("en", { timeZone: zone });
+  } catch {
+    return;
+  }
+  await db
+    .update(users)
+    .set({ timezone: zone })
+    .where(and(eq(users.id, userId), sql`exists (select 1 from pg_timezone_names where name = ${zone})`));
+}
+
+/** Every way in ends here: onboarding, signing in with a device key or a passkey, a new device joining. */
 export async function createSession(userId: string, kind: SessionKind, label: string | null, request?: Request): Promise<SessionToken> {
   const token = newSecret();
   const [row] = await db
@@ -34,6 +53,7 @@ export async function createSession(userId: string, kind: SessionKind, label: st
     .values({ userId, kind, label, tokenHash: sha256(token), userAgent: request?.headers.get("user-agent") })
     .returning();
   if (!row) throw new Error("Session was not created");
+  await rememberTimezone(userId, request?.headers.get(TIMEZONE_HEADER));
   return { token, session: toSession(row) };
 }
 
