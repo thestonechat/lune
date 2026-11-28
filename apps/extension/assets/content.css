@@ -1,0 +1,32 @@
+/*
+ * Entry stylesheet for the select-to-save content-script UI (rendered in a shadow root; WXT rewrites :root → :host).
+ * `rem` would scale with the host page's <html> font-size, so the sizes we use are pinned to px here.
+ */
+@import "tailwindcss";
+@import "./base.css";
+
+@theme {
+  --spacing: 4px;
+  --text-xs: 12px;
+  --text-xs--line-height: 16px;
+  --text-sm: 14px;
+  --text-sm--line-height: 20px;
+  --text-base: 16px;
+  --text-base--line-height: 24px;
+  --text-lg: 18px;
+  --text-lg--line-height: 28px;
+  --text-xl: 20px;
+  --text-xl--line-height: 28px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+}
+
+:root {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--color-ink);
+}

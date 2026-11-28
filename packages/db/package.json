@@ -1,0 +1,23 @@
+{
+  "name": "@lune/db",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./schema": "./src/schema/schema.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "pull": "bun --env-file=../../.env scripts/pull.ts"
+  },
+  "dependencies": {
+    "drizzle-orm": "^0.45.4",
+    "postgres": "^4.1.1",
+    "@lune/core": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "drizzle-kit": "^0.31.11",
+    "typescript": "^5.9.3"
+  }
+}

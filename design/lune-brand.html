@@ -1,0 +1,279 @@
+<title>Lune Icon Studio</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500&display=swap">
+<style>
+  /* Layout: a quiet night-sky studio — header, accent picker, icon grid; preview column (home screen + product UI) follows. */
+  :root {
+    --bg: #F3F6FA;
+    --surface: #FFFFFF;
+    --ink: #0F1A2B;
+    --muted: #5A6B82;
+    --line: #DAE3EE;
+    --accent: #4E72A6;
+    --accent-soft: #DFE9F6;
+    --ok: #2F7A5B;
+    --font-display: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+    --font-ui: "Geist", -apple-system, "Segoe UI", system-ui, sans-serif;
+    --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+    --radius: 14px;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0A111D; --surface: #111B2C; --ink: #E5ECF6; --muted: #8FA0B8; --line: #1F2D44;
+      --accent: #9BBCE7; --accent-soft: #18283F; --ok: #6CC79E; color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0A111D; --surface: #111B2C; --ink: #E5ECF6; --muted: #8FA0B8; --line: #1F2D44;
+    --accent: #9BBCE7; --accent-soft: #18283F; --ok: #6CC79E; color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg); color: var(--ink); font-family: var(--font-ui); font-size: 15px; line-height: 1.5;
+    padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 32px 64px;
+  }
+  .wrap { max-width: 1180px; margin: 0 auto; display: grid; gap: 40px; }
+
+  header { display: grid; gap: 10px; }
+  .wordmark { font-family: var(--font-display); font-style: italic; font-size: clamp(56px, 9vw, 92px); line-height: .9; letter-spacing: -0.02em; margin: 0; }
+  .wordmark span { color: var(--accent); }
+  .lede { color: var(--muted); max-width: 60ch; margin: 0; text-wrap: balance; }
+  .eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); }
+
+  .controls { display: flex; flex-wrap: wrap; gap: 24px; align-items: center; }
+  .swatches { display: flex; gap: 10px; flex-wrap: wrap; }
+  .swatch {
+    display: inline-flex; align-items: center; gap: 10px; padding: 8px 14px 8px 8px; border-radius: 999px;
+    border: 1px solid var(--line); background: var(--surface); color: var(--ink); font: 500 14px var(--font-ui); cursor: pointer;
+  }
+  .swatch i { width: 22px; height: 22px; border-radius: 50%; display: block; }
+  .swatch code { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+  .swatch[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent-soft); }
+  .swatch:focus-visible, .pick:focus-visible, .card:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .studio { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 32px; align-items: start; }
+  @media (max-width: 960px) { .studio { grid-template-columns: minmax(0, 1fr); } }
+
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 16px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); padding: 18px;
+    display: grid; gap: 14px; cursor: pointer; transition: border-color .15s, box-shadow .15s;
+  }
+  .card[aria-current="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+  .tiles { display: flex; gap: 12px; align-items: flex-end; }
+  .icon { display: block; border-radius: 22.37%; overflow: hidden; flex-shrink: 0; box-shadow: 0 1px 2px rgb(0 0 0 / .12), 0 6px 16px -8px rgb(20 40 80 / .35); }
+  .icon svg { display: block; width: 100%; height: 100%; }
+  .sizes { display: flex; gap: 8px; align-items: flex-end; margin-left: auto; }
+  .meta { display: grid; gap: 4px; min-width: 0; }
+  .meta h3 { margin: 0; font: 600 16px var(--font-ui); display: flex; gap: 8px; align-items: baseline; }
+  .meta h3 small { font: 500 12px var(--font-mono); color: var(--muted); }
+  .meta p { margin: 0; color: var(--muted); font-size: 14px; }
+  .pick {
+    justify-self: start; font: 500 13px var(--font-ui); color: var(--accent); background: var(--accent-soft);
+    border: 0; border-radius: 999px; padding: 6px 12px; cursor: pointer;
+  }
+  .pick[aria-pressed="true"] { background: var(--accent); color: var(--surface); }
+
+  aside { display: grid; gap: 24px; position: sticky; top: calc(env(safe-area-inset-top, 0px) + 16px); }
+  @media (max-width: 960px) { aside { position: static; } }
+
+  /* iPhone home screen — fixed artwork colors (wallpaper), not themed */
+  .phone {
+    border-radius: 44px; padding: 10px; background: #05080F; box-shadow: 0 20px 50px -20px rgb(10 20 40 / .6);
+    max-width: 340px; width: 100%;
+  }
+  .screen {
+    border-radius: 36px; aspect-ratio: 9 / 16.5; max-width: 100%; padding: 46px 20px 20px; position: relative; overflow: hidden;
+    background: radial-gradient(120% 80% at 70% 10%, #3A5B8C 0%, #18263F 45%, #0B1322 100%);
+    display: grid; grid-template-rows: auto 1fr auto; gap: 18px;
+  }
+  .clock { text-align: center; color: #EAF1FB; font: 600 13px var(--font-ui); letter-spacing: .02em; }
+  .apps { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 12px; align-content: start; }
+  .app { display: grid; justify-items: center; gap: 6px; }
+  .app span { font: 500 11px var(--font-ui); color: #EAF1FB; }
+  .ph { width: 56px; height: 56px; border-radius: 22.37%; background: rgb(255 255 255 / .14); }
+  .dock { display: flex; justify-content: space-around; padding: 12px; border-radius: 28px; background: rgb(255 255 255 / .12); }
+
+  /* Product UI sample */
+  .sheet { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 20px; display: grid; gap: 16px; }
+  .sheet-head { display: flex; gap: 12px; align-items: center; }
+  .sheet-head strong { font: 600 15px var(--font-ui); }
+  .sheet-head .eyebrow { display: block; }
+  .amount { font-family: var(--font-display); font-size: 48px; line-height: 1; letter-spacing: -0.01em; }
+  .amount small { font: 500 16px var(--font-mono); color: var(--muted); margin-left: 6px; letter-spacing: 0; }
+  .row { display: flex; justify-content: space-between; gap: 12px; font-size: 14px; }
+  .row dt { color: var(--muted); }
+  .row dd { margin: 0; text-align: right; min-width: 0; }
+  dl { margin: 0; display: grid; gap: 8px; }
+  .mono { font-family: var(--font-mono); font-size: 13px; }
+  .meter { height: 6px; border-radius: 999px; background: var(--accent-soft); overflow: hidden; }
+  .meter i { display: block; height: 100%; width: 60%; background: var(--accent); border-radius: inherit; }
+  .faceid {
+    display: flex; align-items: center; justify-content: center; gap: 10px; border: 0; border-radius: 14px; padding: 14px;
+    background: var(--ink); color: var(--bg); font: 600 15px var(--font-ui); cursor: pointer;
+  }
+  .siri { justify-self: start; max-width: 100%; background: var(--accent-soft); color: var(--ink); border-radius: 18px 18px 18px 6px; padding: 10px 14px; font-size: 14px; }
+  .siri b { color: var(--ok); font-weight: 600; }
+
+  .palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 10px; }
+  .chip { border-radius: 12px; border: 1px solid var(--line); overflow: hidden; background: var(--surface); }
+  .chip i { display: block; height: 52px; }
+  .chip div { padding: 8px 10px; display: grid; }
+  .chip b { font: 600 13px var(--font-ui); }
+  .chip code { font: 12px var(--font-mono); color: var(--muted); }
+  section > h2 { font-family: var(--font-display); font-weight: 400; font-size: 32px; margin: 0 0 14px; letter-spacing: -0.01em; }
+
+  @media (prefers-reduced-motion: reduce) { .card { transition: none; } }
+</style>
+
+<div class="wrap">
+  <header>
+    <span class="eyebrow">Hack Days Georgia 2026 · brand exploration</span>
+    <h1 class="wordmark">lune<span>.</span></h1>
+    <p class="lede">Eight icon directions for the wallet you can safely hand to an AI. Pick an accent, then tap an icon to see it on a home screen and inside the approval flow.</p>
+  </header>
+
+  <div class="controls">
+    <div>
+      <div class="eyebrow" style="margin-bottom:8px">Accent</div>
+      <div class="swatches" id="swatches"></div>
+    </div>
+  </div>
+
+  <div class="studio">
+    <div class="grid" id="grid"></div>
+
+    <aside>
+      <div class="phone" aria-label="Home screen preview">
+        <div class="screen">
+          <div class="clock">9:41</div>
+          <div class="apps" id="apps"></div>
+          <div class="dock"><div class="ph"></div><div class="ph"></div><div class="ph"></div><div class="ph"></div></div>
+        </div>
+      </div>
+
+      <div class="sheet" aria-label="Approval screen sample">
+        <div class="sheet-head">
+          <span class="icon" id="sheet-icon" style="width:36px;height:36px"></span>
+          <div><span class="eyebrow">Needs your approval</span><strong>Over today's AI allowance</strong></div>
+        </div>
+        <div class="amount">400<small>tUSD</small></div>
+        <dl>
+          <div class="row"><dt>To</dt><dd>Nika · designer</dd></div>
+          <div class="row"><dt>Address</dt><dd class="mono">7xKp…9fQ2</dd></div>
+          <div class="row"><dt>Saved from</dt><dd>Slack, Nov 27</dd></div>
+          <div class="row"><dt>AI used today</dt><dd class="mono">30 / 50 tUSD</dd></div>
+        </dl>
+        <div class="meter" aria-hidden="true"><i></i></div>
+        <button class="faceid" type="button" id="faceid">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><path d="M7 3H5a2 2 0 0 0-2 2v2M17 3h2a2 2 0 0 1 2 2v2M7 21H5a2 2 0 0 1-2-2v-2M17 21h2a2 2 0 0 0 2-2v-2M9 9v1M15 9v1M12 9v4h-1M9 16c1.5 1 4.5 1 6 0"/></svg>
+          Approve with Face ID
+        </button>
+        <div class="siri">“Send Nika 20 bucks” → <b>Sent 20 tUSD to Nika.</b></div>
+      </div>
+    </aside>
+  </div>
+
+  <section>
+    <h2>Palette</h2>
+    <div class="palette" id="palette"></div>
+  </section>
+</div>
+
+<script>
+  // Accent options (artwork colors). mark = icon color on night; day = light tile gradient + mark.
+  const ACCENTS = [
+    { id: "pastel", name: "Pastel", hex: "#A3C2EA", mark: "#A9C6EC", day1: "#E6EEF9", day2: "#C9DAF1", dayMark: "#4A6E9F" },
+    { id: "mid", name: "Lune blue", hex: "#7FA3D7", mark: "#8AAEE0", day1: "#D9E5F5", day2: "#B3CAEA", dayMark: "#3C5D8E" },
+    { id: "deep", name: "Deep pastel", hex: "#5F82B8", mark: "#7396CB", day1: "#C9D8EE", day2: "#9EB8DF", dayMark: "#2D4A74" },
+  ];
+  const NIGHT = ["#0D1626", "#1D2E4A"];
+  let uid = 0;
+
+  // Each concept draws inside a 100×100 box: (fg, bg, hi) → SVG markup.
+  const CONCEPTS = [
+    { id: "crescent", name: "Crescent", note: "The plain moon. Calm, instantly readable at 16px.",
+      draw: (fg, bg) => { const m = `m${uid++}`; return `<mask id="${m}"><rect width="100" height="100" fill="#fff"/><circle cx="63" cy="40" r="25" fill="#000"/></mask><circle cx="50" cy="52" r="28" fill="${fg}" mask="url(#${m})"/>`; } },
+    { id: "eclipse", name: "Eclipse", note: "A full moon held back by a shadow: the AI, with limits.",
+      draw: (fg, bg) => `<circle cx="50" cy="50" r="28" fill="none" stroke="${fg}" stroke-width="2.5" opacity=".35"/><circle cx="50" cy="50" r="28" fill="${fg}"/><circle cx="58" cy="45" r="27" fill="${bg}"/>` },
+    { id: "orbit", name: "Orbit", note: "A small moon with an agent circling it. Says ‘AI’ without a robot.",
+      draw: (fg, bg, hi) => { const c = `c${uid++}`; return `<clipPath id="${c}"><rect x="0" y="50" width="100" height="50"/></clipPath><g transform="rotate(-22 50 50)"><ellipse cx="50" cy="50" rx="36" ry="13" fill="none" stroke="${fg}" stroke-width="3" opacity=".55"/></g><circle cx="50" cy="50" r="17" fill="${fg}"/><g transform="rotate(-22 50 50)"><ellipse cx="50" cy="50" rx="36" ry="13" fill="none" stroke="${fg}" stroke-width="3" clip-path="url(#${c})"/><circle cx="84" cy="55" r="5" fill="${hi}"/></g>`; } },
+    { id: "guard", name: "Guarded moon", note: "Crescent inside a soft shield. Leads with the security story.",
+      draw: (fg, bg) => { const m = `m${uid++}`; return `<path d="M50 17 L77 27 V49 C77 66 65 77 50 84 C35 77 23 66 23 49 V27 Z" fill="none" stroke="${fg}" stroke-width="4.5" stroke-linejoin="round"/><mask id="${m}"><rect width="100" height="100" fill="#fff"/><circle cx="57" cy="45" r="13" fill="#000"/></mask><circle cx="50" cy="51" r="15" fill="${fg}" mask="url(#${m})"/>`; } },
+    { id: "cradle", name: "Cradle", note: "A crescent holding a coin. ‘The moon keeps your money.’",
+      draw: (fg, bg, hi) => { const m = `m${uid++}`; return `<mask id="${m}"><rect width="100" height="100" fill="#fff"/><circle cx="50" cy="47" r="25" fill="#000"/></mask><circle cx="50" cy="56" r="28" fill="${fg}" mask="url(#${m})"/><circle cx="50" cy="44" r="10" fill="${hi}"/>`; } },
+    { id: "phases", name: "Phases", note: "New, half, full. Doubles as the AI ‘thinking’ indicator.",
+      draw: (fg) => `<circle cx="24" cy="50" r="9.5" fill="none" stroke="${fg}" stroke-width="3"/><circle cx="50" cy="50" r="9.5" fill="none" stroke="${fg}" stroke-width="3"/><path d="M50 40.5 A9.5 9.5 0 0 0 50 59.5 Z" fill="${fg}"/><circle cx="76" cy="50" r="11" fill="${fg}"/>` },
+    { id: "half", name: "Half moon", note: "A coin, half lit. Money and moon in one shape.",
+      draw: (fg) => `<circle cx="50" cy="50" r="27" fill="none" stroke="${fg}" stroke-width="4.5"/><path d="M50 23 A27 27 0 0 0 50 77 Z" fill="${fg}"/>` },
+    { id: "wordmark", name: "Wordmark", note: "Just ‘l’ with a crescent dot. Pairs with the italic wordmark.",
+      draw: (fg, bg, hi) => { const m = `m${uid++}`; return `<rect x="40" y="34" width="11" height="44" rx="5.5" fill="${fg}"/><mask id="${m}"><rect width="100" height="100" fill="#fff"/><circle cx="55" cy="20" r="9" fill="#000"/></mask><circle cx="47" cy="23" r="10" fill="${hi}" mask="url(#${m})"/><circle cx="66" cy="72" r="6" fill="${fg}" opacity=".5"/>`; } },
+  ];
+
+  const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch {} } };
+  let accent = ACCENTS.find(a => a.id === store.get("lune.accent")) ?? ACCENTS[1];
+  let current = CONCEPTS.find(c => c.id === store.get("lune.icon")) ?? CONCEPTS[0];
+  let favorites = new Set((store.get("lune.favs") ?? "").split(",").filter(Boolean));
+
+  function iconSVG(concept, mode, a = accent) {
+    const g = `g${uid++}`;
+    const [b1, b2, fg, hi] = mode === "night" ? [NIGHT[0], NIGHT[1], a.mark, "#EEF3FB"] : [a.day1, a.day2, a.dayMark, "#FFFFFF"];
+    return `<svg viewBox="0 0 100 100" role="img" aria-label="${concept.name} icon, ${mode}"><defs><linearGradient id="${g}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${b1}"/><stop offset="1" stop-color="${b2}"/></linearGradient></defs><rect width="100" height="100" fill="url(#${g})"/>${concept.draw(fg, mode === "night" ? NIGHT[0] : a.day1, hi)}</svg>`;
+  }
+  const tile = (c, mode, px) => `<span class="icon" style="width:${px}px;height:${px}px">${iconSVG(c, mode)}</span>`;
+
+  function renderSwatches() {
+    document.getElementById("swatches").innerHTML = ACCENTS.map(a =>
+      `<button class="swatch" type="button" id="accent-${a.id}" data-accent="${a.id}" aria-pressed="${a.id === accent.id}"><i style="background:${a.hex}"></i>${a.name}<code>${a.hex}</code></button>`).join("");
+  }
+
+  function renderGrid() {
+    document.getElementById("grid").innerHTML = CONCEPTS.map(c => `
+      <article class="card" tabindex="0" data-icon="${c.id}" aria-current="${c.id === current.id}">
+        <div class="tiles">${tile(c, "night", 88)}${tile(c, "day", 88)}
+          <div class="sizes">${tile(c, "night", 40)}${tile(c, "night", 20)}</div></div>
+        <div class="meta"><h3>${c.name}<small>${c.id}</small></h3><p>${c.note}</p></div>
+        <button class="pick" type="button" id="fav-${c.id}" data-fav="${c.id}" aria-pressed="${favorites.has(c.id)}">${favorites.has(c.id) ? "★ Shortlisted" : "☆ Shortlist"}</button>
+      </article>`).join("");
+  }
+
+  function renderPreview() {
+    const others = ["Messages", "Wallet", "Maps", "Camera", "Notes", "Safari", "Photos"];
+    const apps = others.map(n => `<div class="app"><div class="ph"></div><span>${n}</span></div>`);
+    apps.splice(5, 0, `<div class="app"><span class="icon" style="width:56px;height:56px">${iconSVG(current, "night")}</span><span>Lune</span></div>`);
+    document.getElementById("apps").innerHTML = apps.join("");
+    document.getElementById("sheet-icon").innerHTML = iconSVG(current, "night");
+  }
+
+  function renderPalette() {
+    const tokens = [
+      ["Night", NIGHT[0], "Ground, app icon"], ["Dusk", NIGHT[1], "Raised night surfaces"],
+      [accent.name, accent.hex, "Accent"], ["Moonlight", accent.mark, "Marks on night"],
+      ["Mist", accent.day1, "Soft fills, chips"], ["Ink blue", accent.dayMark, "Marks on light"],
+    ];
+    document.getElementById("palette").innerHTML = tokens.map(([n, h, r]) =>
+      `<div class="chip"><i style="background:${h}"></i><div><b>${n}</b><code>${h}</code><code>${r}</code></div></div>`).join("");
+  }
+
+  function renderAll() { renderSwatches(); renderGrid(); renderPreview(); renderPalette(); }
+
+  document.addEventListener("click", e => {
+    const sw = e.target.closest("[data-accent]");
+    if (sw) { accent = ACCENTS.find(a => a.id === sw.dataset.accent); store.set("lune.accent", accent.id); return renderAll(); }
+    const fav = e.target.closest("[data-fav]");
+    if (fav) { const id = fav.dataset.fav; favorites.has(id) ? favorites.delete(id) : favorites.add(id); store.set("lune.favs", [...favorites].join(",")); return renderGrid(); }
+    const card = e.target.closest("[data-icon]");
+    if (card) { current = CONCEPTS.find(c => c.id === card.dataset.icon); store.set("lune.icon", current.id); renderGrid(); renderPreview(); }
+  });
+  document.addEventListener("keydown", e => {
+    const card = e.target.closest?.("[data-icon]");
+    if (card && (e.key === "Enter" || e.key === " ") && e.target === card) { e.preventDefault(); card.click(); }
+  });
+
+  renderAll();
+</script>

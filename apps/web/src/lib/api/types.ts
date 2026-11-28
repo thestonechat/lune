@@ -1,0 +1,41 @@
+/**
+ * The web app's single type entry point.
+ * - Domain types come from `@lune/core/contracts` (zod, shared with server + extension).
+ * - Ask Lune's events, widgets and timeline come from `@lune/agent/client`.
+ */
+export type {
+  ActivityItem,
+  ActivityPage,
+  Allowance,
+  Approval,
+  ApprovalKind,
+  ApprovalPayload,
+  ApprovalStatus,
+  AgentCard,
+  BalanceChange,
+  Contact,
+  ContactAddress,
+  Counterparty,
+  Holding,
+  LookalikeCheck,
+  Me,
+  Money,
+  Pairing,
+  PairingClaimOptions,
+  PairingClaimStatus,
+  PairingStatus,
+  PasskeyAssertion,
+  PasskeyRegistration,
+  Portfolio,
+  Rule,
+  RuleParams,
+  RuleRun,
+  SessionToken,
+  Simulation,
+  Token,
+  User,
+  Wallet,
+  WalletOverview,
+  WalletSigner,
+  Warning,
+} from "@lune/core/contracts";

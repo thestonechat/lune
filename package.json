@@ -1,0 +1,36 @@
+{
+  "name": "lune",
+  "private": true,
+  "type": "module",
+  "packageManager": "bun@1.3.14",
+  "workspaces": [
+    "apps/*",
+    "packages/*"
+  ],
+  "scripts": {
+    "dev": "turbo run dev",
+    "build": "turbo run build",
+    "typecheck": "turbo run typecheck",
+    "check-env": "bun run --filter @lune/core check-env",
+    "bank": "bun run --filter @lune/core bank",
+    "db:start": "supabase start",
+    "db:stop": "supabase stop",
+    "db:status": "supabase status",
+    "db:reset": "supabase db reset",
+    "db:migration": "supabase migration new",
+    "db:pull": "bun run --filter @lune/db pull",
+    "icons": "bun design/export-icons.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "sharp": "0.35.5",
+    "turbo": "2.11.13",
+    "typescript": "^5.9.3"
+  },
+  "trustedDependencies": [
+    "sharp",
+    "unrs-resolver",
+    "esbuild",
+    "spawn-sync"
+  ]
+}

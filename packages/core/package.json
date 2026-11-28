@@ -1,0 +1,28 @@
+{
+  "name": "@lune/core",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./ai": "./src/ai.ts",
+    "./types": "./src/types.ts",
+    "./contracts": "./src/contracts/index.ts",
+    "./solana": "./src/solana/index.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "check-env": "bun --env-file=../../.env scripts/check-env.ts",
+    "bank": "bun --env-file=../../.env scripts/devnet-bank.ts",
+    "spike": "bun --env-file=../../.env scripts/spike.ts",
+    "api-smoke": "bun --env-file=../../.env scripts/api-smoke.ts"
+  },
+  "dependencies": {
+    "@solana/spl-token": "^0.4.15",
+    "@solana/web3.js": "^1.98.4",
+    "@swig-wallet/classic": "3.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  }
+}

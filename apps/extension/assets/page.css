@@ -1,0 +1,8 @@
+/* Entry stylesheet for extension pages (popup, side panel, unlock frame). */
+@import "tailwindcss";
+@import "./base.css";
+
+@layer base {
+  html, body { background: var(--color-bg); color: var(--color-ink); }
+  body { margin: 0; font-size: 14px; line-height: 1.5; }
+}

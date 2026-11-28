@@ -1,0 +1,95 @@
+/*
+ * Lune design tokens — shared by apps/web (PWA) and apps/extension.
+ * Import AFTER `@import "tailwindcss";` →  @import "@lune/ui/theme.css";
+ * Dark ("night") is the default; light ("day") via [data-theme="light"].
+ * Apps provide the font CSS variables (--font-instrument-serif, --font-geist, --font-geist-mono).
+ */
+
+@custom-variant light (&:where([data-theme="light"], [data-theme="light"] *));
+
+:root {
+  --lune-bg: #0a111d;
+  --lune-bg-dusk: #1d2e4a;
+  --lune-surface: #111b2c;
+  --lune-surface-2: #172438;
+  --lune-ink: #e5ecf6;
+  --lune-muted: #8fa0b8;
+  --lune-line: #1f2d44;
+  --lune-accent: #8aaee0;
+  --lune-accent-strong: #a3c2ea;
+  --lune-accent-deep: #5f82b8;
+  --lune-accent-soft: #18283f;
+  --lune-ok: #6cc79e;
+  --lune-warn: #e7c07a;
+  --lune-danger: #e58b8b;
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --lune-bg: #f3f6fa;
+  --lune-bg-dusk: #dfe9f6;
+  --lune-surface: #ffffff;
+  --lune-surface-2: #f7f9fc;
+  --lune-ink: #0f1a2b;
+  --lune-muted: #5a6b82;
+  --lune-line: #dae3ee;
+  --lune-accent: #4e72a6;
+  --lune-accent-strong: #5f82b8;
+  --lune-accent-deep: #3d5d8c;
+  --lune-accent-soft: #dfe9f6;
+  --lune-ok: #2f7a5b;
+  --lune-warn: #9a6b17;
+  --lune-danger: #b0413e;
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--lune-bg);
+  --color-bg-dusk: var(--lune-bg-dusk);
+  --color-surface: var(--lune-surface);
+  --color-surface-2: var(--lune-surface-2);
+  --color-ink: var(--lune-ink);
+  --color-muted: var(--lune-muted);
+  --color-line: var(--lune-line);
+  --color-accent: var(--lune-accent);
+  --color-accent-strong: var(--lune-accent-strong);
+  --color-accent-deep: var(--lune-accent-deep);
+  --color-accent-soft: var(--lune-accent-soft);
+  --color-ok: var(--lune-ok);
+  --color-warn: var(--lune-warn);
+  --color-danger: var(--lune-danger);
+
+  --font-display: var(--font-instrument-serif), "Iowan Old Style", Georgia, serif;
+  --font-sans: var(--font-geist), -apple-system, "Segoe UI", system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, "SF Mono", Menlo, monospace;
+
+  --radius-card: 14px;
+}
+
+/*
+ * Shared micro-animations: transform/opacity (and SVG stroke-dashoffset) only, so they stay on the compositor.
+ * Always apply them through `motion-safe:` so reduced-motion users get the final state immediately.
+ */
+@theme {
+  --animate-rise: rise 0.36s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+  --animate-pop: pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1) backwards;
+  --animate-draw: draw 0.9s cubic-bezier(0.4, 0, 0.2, 1) backwards;
+  --animate-glow: glow 1.8s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+
+  @keyframes rise {
+    from { opacity: 0; transform: translateY(8px); }
+  }
+  @keyframes pop {
+    from { opacity: 0; transform: scale(0.5) rotate(-12deg); }
+  }
+  /* Pair with pathLength="1" stroke-dasharray="1". */
+  @keyframes draw {
+    from { stroke-dashoffset: 1; }
+    to { stroke-dashoffset: 0; }
+  }
+  @keyframes glow {
+    0% { opacity: 0; transform: scale(0.96); }
+    30% { opacity: 1; }
+    100% { opacity: 0; transform: scale(1.02); }
+  }
+}

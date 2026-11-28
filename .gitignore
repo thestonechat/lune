@@ -1,0 +1,11 @@
+node_modules
+.env*
+.keys
+.vercel
+.next
+.turbo
+.output
+.wxt
+*.tsbuildinfo
+next-env.d.ts
+!.env.example

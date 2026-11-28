@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Chat with Ana</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.4 -apple-system, system-ui, sans-serif; color: #111b21; background: #d1d7db; }
+  .chat { max-width: 720px; margin: 24px auto; background: #efeae2; border-radius: 8px; overflow: hidden; box-shadow: 0 1px 4px rgba(0,0,0,.15); }
+  header { background: #008069; color: #fff; padding: 12px 16px; display: flex; align-items: center; gap: 12px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; background: #36c5f0; display: grid; place-items: center; font-weight: 700; }
+  header small { display: block; opacity: .8; font-size: 12px; }
+  .feed { padding: 16px; display: flex; flex-direction: column; gap: 6px; }
+  .day { align-self: center; background: #fff; color: #54656f; font-size: 12px; padding: 4px 10px; border-radius: 6px; margin-bottom: 6px; }
+  .b { max-width: 75%; padding: 6px 9px 4px; border-radius: 8px; box-shadow: 0 1px 1px rgba(0,0,0,.1); overflow-wrap: anywhere; }
+  .in { align-self: flex-start; background: #fff; }
+  .out { align-self: flex-end; background: #d9fdd3; }
+  .t { display: block; text-align: right; font-size: 11px; color: #667781; margin-top: 2px; }
+  footer { background: #f0f2f5; padding: 10px 16px; }
+  footer div { background: #fff; border-radius: 8px; padding: 10px 12px; color: #8696a0; }
+</style>
+</head>
+<body>
+  <div class="chat">
+    <header><div class="avatar">A</div><div>Ana<small>online</small></div></header>
+    <div class="feed">
+      <div class="day">TODAY</div>
+      <div class="b out">Hey, I owe you for the khachapuri last night 🙂 what's your wallet?<span class="t">19:42</span></div>
+      <div class="b in">Haha yes you do. Send it on Solana devnet, it's a test wallet<span class="t">19:43</span></div>
+      <div class="b in">2P73pu4Bp4Bw5k7dZchqP9f97smY4HF7QTPSH75oEDZA<span class="t">19:43</span></div>
+      <div class="b out">Got it, saving you as a contact now<span class="t">19:44</span></div>
+      <div class="b in">👍<span class="t">19:44</span></div>
+    </div>
+    <footer><div>Type a message</div></footer>
+  </div>
+</body>
+</html>

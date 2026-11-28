@@ -1,0 +1,113 @@
+/**
+ * Accounts, onboarding and bearer sessions. Authenticated requests send `Authorization: Bearer <token>`.
+ *
+ *   POST   /api/onboarding/passkey-options  { displayName } → PasskeyOptionsResponse   (public; passkey only)
+ *   POST   /api/onboarding                  OnboardingRequest → OnboardingResponse
+ *   POST   /api/auth/device/challenge       DeviceChallengeRequest → DeviceChallenge
+ *   POST   /api/auth/device                 DeviceLoginRequest → SessionToken (extension)
+ *   POST   /api/auth/passkey/options        → { options: PasskeyRequestOptions }
+ *   POST   /api/auth/passkey                { assertion: PasskeyAssertion } → SessionToken (web)
+ *   GET    /api/me                          → Me
+ *   GET    /api/sessions                    → Session[]
+ *   POST   /api/sessions                    CreateSessionRequest → SessionToken   (the Siri key)
+ *   DELETE /api/sessions/:id
+ */
+import { z } from "zod";
+import { approvalSchema } from "./approvals";
+import { baseUnitsSchema, idSchema, solanaAddressSchema, timestampSchema, tokenSchema } from "./common";
+import { passkeyAssertionSchema, passkeyCreationOptionsSchema, passkeyRegistrationSchema } from "./signing";
+import { walletSchema, walletSignerSchema } from "./wallet";
+
+/** Mirrors the `session_kind` enum. web = PWA/browser · siri = Shortcut key (agent endpoint only) · extension. */
+export const sessionKindSchema = z.enum(["web", "siri", "extension"]);
+export type SessionKind = z.infer<typeof sessionKindSchema>;
+
+export const sessionSchema = z.object({
+  id: idSchema,
+  kind: sessionKindSchema,
+  label: z.string().nullable(),
+  createdAt: timestampSchema,
+  lastUsedAt: timestampSchema.nullable(),
+  /** null = until revoked. */
+  expiresAt: timestampSchema.nullable(),
+});
+export type Session = z.infer<typeof sessionSchema>;
+
+/** The raw token exists only in this response (the server stores its hash). A token only ever grants AI-allowance power. */
+export const sessionTokenSchema = z.object({ token: z.string().min(32), session: sessionSchema });
+export type SessionToken = z.infer<typeof sessionTokenSchema>;
+
+export const createSessionRequestSchema = z.object({ kind: z.literal("siri"), label: z.string().max(64).optional() });
+export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
+
+export const userSchema = z.object({ id: idSchema, displayName: z.string(), locale: z.enum(["en", "ka"]) });
+export type User = z.infer<typeof userSchema>;
+
+export const meSchema = z.object({ user: userSchema, wallet: walletSchema, signers: z.array(walletSignerSchema) });
+export type Me = z.infer<typeof meSchema>;
+
+// ── Onboarding: first owner key → smart account ─────────────────────────────
+
+/**
+ * What a wallet is called when its owner gives no name: how their own devices address them, not a name. To any other
+ * device such a wallet has no name (`displayName: null`).
+ */
+export const UNNAMED_OWNER = "You";
+
+export const onboardingRequestSchema = z.object({
+  /** The owner's name; `UNNAMED_OWNER` when they gave none. */
+  displayName: z.string().trim().min(1).max(64),
+  /** The first owner key: the extension's device key, or a passkey created with the options endpoint. */
+  owner: z.discriminatedUnion("type", [
+    z.object({ type: z.literal("device"), publicKey: solanaAddressSchema }),
+    z.object({ type: z.literal("passkey"), registration: passkeyRegistrationSchema }),
+  ]),
+  /** Device label: "Arc extension", "iPhone". */
+  label: z.string().max(64),
+  /** The AI's first allowance per day, in base units of the wallet's main token. Omitted = 50 tokens. */
+  periodLimit: baseUnitsSchema.optional(),
+});
+export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;
+
+/** POST /api/onboarding/passkey-options: the name shown in the phone's passkey list. */
+export const passkeyOptionsRequestSchema = onboardingRequestSchema.pick({ displayName: true });
+export type PasskeyOptionsRequest = z.infer<typeof passkeyOptionsRequestSchema>;
+
+/** `token` is the main token every new wallet starts with: `periodLimit` is in its base units (`token.decimals`). */
+export const passkeyOptionsResponseSchema = z.object({ options: passkeyCreationOptionsSchema, token: tokenSchema });
+export type PasskeyOptionsResponse = z.infer<typeof passkeyOptionsResponseSchema>;
+
+/** The wallet exists on-chain after this call. Granting the AI its allowance is the first owner-signed action. */
+export const onboardingResponseSchema = z.object({
+  session: sessionTokenSchema,
+  me: meSchema,
+  /** `update_allowance` approval with the default allowance — run prepare/submit to switch the AI on. */
+  approval: approvalSchema,
+});
+export type OnboardingResponse = z.infer<typeof onboardingResponseSchema>;
+
+// ── Device-key login (extension) ────────────────────────────────────────────
+
+export const deviceChallengeRequestSchema = z.object({ publicKey: solanaAddressSchema });
+export type DeviceChallengeRequest = z.infer<typeof deviceChallengeRequestSchema>;
+
+/**
+ * Sign the UTF-8 bytes of `challenge` with the device key. The fixed prefix keeps a login signature from ever
+ * being valid for a transaction; the vault must refuse to sign a login challenge without it.
+ */
+export const deviceChallengeSchema = z.object({ challenge: z.string().startsWith("lune:login:"), expiresAt: timestampSchema });
+export type DeviceChallenge = z.infer<typeof deviceChallengeSchema>;
+
+export const deviceLoginRequestSchema = z.object({
+  publicKey: solanaAddressSchema,
+  challenge: deviceChallengeSchema.shape.challenge,
+  /** 64-byte ed25519 signature, base64. */
+  signature: z.base64(),
+});
+export type DeviceLoginRequest = z.infer<typeof deviceLoginRequestSchema>;
+
+// ── Passkey login (phone) ───────────────────────────────────────────────────
+
+/** POST /api/auth/passkey: the result of `startAuthentication` with the options from /api/auth/passkey/options. */
+export const passkeyLoginRequestSchema = z.object({ assertion: passkeyAssertionSchema });
+export type PasskeyLoginRequest = z.infer<typeof passkeyLoginRequestSchema>;

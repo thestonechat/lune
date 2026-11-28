@@ -1,0 +1,48 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "ui": "tui",
+  "globalDependencies": [
+    ".env"
+  ],
+  "globalEnv": [
+    "DATABASE_URL",
+    "SOLANA_RPC_URL",
+    "TUSD_MINT",
+    "SOLANA_NETWORK",
+    "FEE_PAYER_SECRET_KEY",
+    "AI_KEY_ENCRYPTION_KEY",
+    "NEXT_PUBLIC_SUPABASE_URL",
+    "NEXT_PUBLIC_SUPABASE_ANON_KEY",
+    "SUPABASE_SERVICE_ROLE_KEY",
+    "OPENROUTER_API_KEY",
+    "AI_MODEL",
+    "AI_PROVIDERS",
+    "NEXT_PUBLIC_APP_URL",
+    "DEMO_GRANT_TUSD",
+    "LUNE_FEE_BPS",
+    "LUNE_TREASURY_ADDRESS",
+    "CRON_SECRET",
+    "JUPITER_API_KEY"
+  ],
+  "tasks": {
+    "build": {
+      "dependsOn": [
+        "^build"
+      ],
+      "outputs": [
+        ".next/**",
+        "!.next/cache/**",
+        ".output/**"
+      ]
+    },
+    "typecheck": {
+      "dependsOn": [
+        "^typecheck"
+      ]
+    },
+    "dev": {
+      "cache": false,
+      "persistent": true
+    }
+  }
+}

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>#hackdays-payouts</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 15px/1.46 -apple-system, system-ui, sans-serif; color: #1d1c1d; background: #fff; display: flex; height: 100vh; }
+  nav { width: 240px; background: #3f0e40; color: #cfc3cf; padding: 16px 0; flex-shrink: 0; }
+  nav h2 { color: #fff; font-size: 18px; margin: 0 16px 16px; }
+  nav .label { font-size: 13px; margin: 16px 16px 4px; opacity: .8; }
+  nav a { display: block; padding: 3px 16px; color: inherit; text-decoration: none; }
+  nav a.active { background: #1164a3; color: #fff; }
+  main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+  header { padding: 12px 20px; border-bottom: 1px solid #ddd; font-weight: 700; }
+  header span { font-weight: 400; color: #616061; font-size: 13px; margin-left: 8px; }
+  .feed { flex: 1; overflow-y: auto; padding: 8px 0; }
+  .msg { display: flex; gap: 10px; padding: 8px 20px; }
+  .msg:hover { background: #f8f8f8; }
+  .avatar { width: 36px; height: 36px; border-radius: 6px; color: #fff; font-weight: 700; display: grid; place-items: center; flex-shrink: 0; }
+  .name { font-weight: 700; }
+  .time { color: #616061; font-size: 12px; margin-left: 6px; }
+  .body { margin: 2px 0 0; overflow-wrap: anywhere; }
+  pre { background: #f8f8f8; border: 1px solid #ddd; border-radius: 4px; padding: 8px 10px; margin: 6px 0 0; font: 13px ui-monospace, Menlo, monospace; white-space: pre-wrap; }
+  code { background: #f2f2f2; border: 1px solid #ddd; border-radius: 3px; padding: 0 3px; color: #c01343; font: 13px ui-monospace, Menlo, monospace; }
+  .composer { margin: 0 20px 20px; border: 1px solid #bbb; border-radius: 8px; padding: 12px; color: #888; }
+</style>
+</head>
+<body>
+  <nav>
+    <h2>Hackdays 2026</h2>
+    <div class="label">Channels</div>
+    <a href="#"># general</a>
+    <a href="#" class="active"># hackdays-payouts</a>
+    <a href="#"># random</a>
+    <div class="label">Direct messages</div>
+    <a href="#">Nika</a>
+    <a href="#">Giorgi</a>
+    <a href="#">Ana</a>
+    <a href="#">Luka</a>
+  </nav>
+  <main>
+    <header># hackdays-payouts <span>Drop your devnet wallet for the prize split</span></header>
+    <div class="feed">
+      <div class="msg"><div class="avatar" style="background:#e01e5a">L</div><div>
+        <span class="name">Luka</span><span class="time">10:02 AM</span>
+        <p class="body">Morning! Post your Solana wallet here and I'll send everyone their share of the test USDC.</p>
+      </div></div>
+      <div class="msg"><div class="avatar" style="background:#2eb67d">N</div><div>
+        <span class="name">Nika</span><span class="time">10:04 AM</span>
+        <p class="body">here's my wallet: 6DVutRcrCft8EEMfZLf1tc7G3szMpCLPx74QWYds4uQ1</p>
+      </div></div>
+      <div class="msg"><div class="avatar" style="background:#ecb22e">G</div><div>
+        <span class="name">Giorgi</span><span class="time">10:07 AM</span>
+        <p class="body">mine is 5FUkPwmi38cWpbviwALMCetBLFQ9TsUtVMtU8FYY9tc7 but please send after lunch, I'm still setting up the extension</p>
+      </div></div>
+      <div class="msg"><div class="avatar" style="background:#36c5f0">A</div><div>
+        <span class="name">Ana</span><span class="time">10:11 AM</span>
+        <p class="body">Copying from my terminal so there are no typos:</p>
+        <pre>$ solana address
+2P73pu4Bp4Bw5k7dZchqP9f97smY4HF7QTPSH75oEDZA</pre>
+      </div></div>
+      <div class="msg"><div class="avatar" style="background:#ecb22e">G</div><div>
+        <span class="name">Giorgi</span><span class="time">10:15 AM</span>
+        <p class="body">oops, old one from my notes app, ignore it: <code>5FUk0OIlwmi38cWpbviwALMCetBLFQ9TsUtV0lO8tc7</code></p>
+      </div></div>
+      <div class="msg"><div class="avatar" style="background:#e01e5a">L</div><div>
+        <span class="name">Luka</span><span class="time">10:16 AM</span>
+        <p class="body">Thanks all! Mine for refunds: H1GvLhPTmA2cNUmZFwbGFdSRTmogzukc2BuXesifNppe</p>
+      </div></div>
+    </div>
+    <div class="composer">Message #hackdays-payouts</div>
+  </main>
+</body>
+</html>

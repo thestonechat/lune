@@ -1,0 +1,24 @@
+{
+  "name": "@lune/agent",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./client": "./src/client.ts"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "bun test src",
+    "chat": "bun --env-file=../../.env scripts/chat.ts"
+  },
+  "dependencies": {
+    "@lune/core": "workspace:*",
+    "@lune/db": "workspace:*",
+    "drizzle-orm": "^0.45.4",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^5.9.3"
+  }
+}

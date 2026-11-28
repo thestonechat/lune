@@ -1,0 +1,51 @@
+/*
+ * Shared base for every Lune surface (popup, side panel, content-script UI, frames).
+ * Each entry stylesheet imports tailwind first, then this file.
+ * Fonts are registered at runtime by lib/fonts.ts (FontFace + extension URL) so they also work inside shadow roots.
+ */
+@import "@lune/ui/theme.css";
+@import "../../../packages/ui/src/wallet/wallet.css";
+/* Shared chat cards (@lune/ui/chat) style themselves with utilities: scan them too. */
+@source "../../../packages/ui/src";
+
+:root {
+  --font-instrument-serif: "Instrument Serif";
+  --font-geist: "Geist";
+  --font-geist-mono: "Geist Mono";
+}
+
+@theme {
+  --ease-lune: cubic-bezier(0.22, 1, 0.36, 1);
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+}
+
+@layer base {
+  :root {
+    font-family: var(--font-sans);
+    font-feature-settings: "ss01";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+  button, [role="button"], a, summary, label[for] { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  ::selection { background: var(--color-accent-soft); color: var(--color-ink); }
+}
+
+@utility tabular { font-variant-numeric: tabular-nums; }
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-line) transparent;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
