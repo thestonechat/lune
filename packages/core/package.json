@@ -10,6 +10,7 @@
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
+    "test": "bun test src",
     "check-env": "bun --env-file=../../.env scripts/check-env.ts",
     "bank": "bun --env-file=../../.env scripts/devnet-bank.ts",
     "spike": "bun --env-file=../../.env scripts/spike.ts",

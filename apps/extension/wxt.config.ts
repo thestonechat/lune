@@ -14,7 +14,7 @@ const FONT_FILES = {
 
 /** The Lune web app + API (no CORS: the extension reaches it with a host permission). Same default as lib/env.ts. */
 const APP_ORIGIN = new URL((import.meta.env.WXT_APP_URL as string | undefined) ?? 'http://localhost:3000').origin;
-/** A build for another server gets its own folder (`.output/chrome-mv3-lune.stonech.at`), so it never replaces the local one. */
+/** A build for another server gets its own folder (`.output/chrome-mv3-lune.money`), so it never replaces the local one. */
 const APP_HOST = new URL(APP_ORIGIN).hostname;
 const OUT_DIR_SUFFIX = APP_HOST === 'localhost' ? '' : `-${APP_HOST}`;
 

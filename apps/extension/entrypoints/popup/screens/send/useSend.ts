@@ -1,11 +1,11 @@
-import type { Approval } from '@lune/core/contracts';
 import { isSolanaAddress } from '@lune/core/types';
 import { findContact, hasPaid, recentRecipients, useDebounced, type SendRequest, type SendToken } from '@lune/ui/wallet';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useCallback, useMemo, useState } from 'react';
-import { useDecideApproval } from '@/hooks/useApprovalDecision';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useDecideApproval, useWithdrawApproval } from '@/hooks/useApprovalDecision';
 import { api } from '@/lib/api/client';
 import { contactKeys, queries } from '@/lib/queries';
+import type { OwnerProof } from '@/lib/vault/vault';
 
 /** Held tokens to send: the wallet's main token (tUSD) first, then the rest by value; empty holdings are left out. */
 export function useSendTokens() {
@@ -51,31 +51,64 @@ export function useRecipients(query: string) {
 }
 
 /**
- * The review sheet's lifecycle: `start` opens it at once and creates the approval (POST /api/send); `finish` takes the
- * approval once the password went through (executed or failed). Dismissing a pending one rejects it so it doesn't linger.
+ * The review sheet's lifecycle: `start` opens it at once and creates the approval (POST /api/send); `signing.sign` sends
+ * the owner's proof and keeps the outcome here (executed or failed), so "Sent" shows even if the form is gone. While a
+ * signature is in flight the sheet can't be dismissed. Dismissing a pending approval withdraws it, also one that lands
+ * after its sheet was closed.
  */
 export function useSendReview() {
-  const create = useMutation({ mutationFn: (request: SendRequest) => api.createSend(request) });
+  const withdraw = useWithdrawApproval();
+  const reviews = useRef(0);
+  /** The review on screen (null once closed): an approval made for another one is withdrawn when it lands. */
+  const live = useRef<number | null>(null);
+  const create = useMutation({
+    mutationFn: async ({ request, review }: { request: SendRequest; review: number }) => {
+      const approval = await api.createSend(request);
+      if (live.current !== review) withdraw(approval.id);
+      return approval;
+    },
+  });
   const [open, setOpen] = useState(false);
-  const [signed, setSigned] = useState<Approval | null>(null);
-  const pendingId = signed ? null : (create.data?.id ?? null);
-  const reject = useDecideApproval(pendingId ?? '').reject.mutate;
+  const pending = create.data ?? null;
+  const { approve } = useDecideApproval(pending?.id ?? '');
+  const signed = approve.data ?? null;
 
   const start = (request: SendRequest) => {
-    setSigned(null);
+    reviews.current += 1;
+    live.current = reviews.current;
+    approve.reset();
     setOpen(true);
-    create.mutate(request);
+    create.mutate({ request, review: reviews.current });
   };
+
+  const signing = approve.isPending;
   const close = useCallback(() => {
+    if (signing) return;
+    live.current = null;
     setOpen(false);
-    if (pendingId) reject();
-  }, [pendingId, reject]);
+    if (pending && !signed) withdraw(pending.id);
+  }, [signing, pending, signed, withdraw]);
 
   /** Executed → the sheet closes (the screen shows the success); failed → it stays open on "Couldn't send". */
-  const finish = (approval: Approval) => {
-    setSigned(approval);
-    if (approval.status !== 'failed') setOpen(false);
+  const sign = (proof: OwnerProof, onError: () => void) => {
+    // Closed while Touch ID was up: nothing to sign any more.
+    if (!pending || live.current === null) return;
+    approve.mutate(proof, {
+      onSuccess: (approval) => {
+        if (approval.status !== 'failed') setOpen(false);
+      },
+      onError,
+    });
   };
 
-  return { open, start, close, finish, approval: signed ?? create.data ?? null, error: create.error?.message ?? null };
+  return {
+    open,
+    start,
+    close,
+    signing: { sign, pending: signing, error: approve.error, reset: approve.reset },
+    approval: signed ?? pending,
+    error: create.error?.message ?? null,
+  };
 }
+
+export type SendSigning = ReturnType<typeof useSendReview>['signing'];

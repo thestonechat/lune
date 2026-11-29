@@ -9,7 +9,7 @@ import type { LuneApi } from '@/lib/api/client';
 import { ApiRequestError } from '@/lib/api/http';
 
 /** Lock state, mirrored from the background over messaging (not the server). */
-export const vaultKeys = { status: ['vault', 'status'] as const, touchId: ['vault', 'touch-id'] as const };
+export const vaultKeys = { all: ['vault'] as const, status: ['vault', 'status'] as const, touchId: ['vault', 'touch-id'] as const };
 
 export const walletKeys = {
   all: ['wallet'] as const,
@@ -25,6 +25,11 @@ export const contactKeys = {
   all: ['contacts'] as const,
   list: () => [...contactKeys.all, 'list'] as const,
   check: (address: string) => [...contactKeys.all, 'check', address] as const,
+};
+
+/** The contact save the confirm frame is asked to confirm (over messaging). Not a server domain: it is never carried between pages. */
+export const contactSaveKeys = {
+  detail: (approvalId: string) => ['contact-save', approvalId] as const,
 };
 
 export const approvalKeys = {

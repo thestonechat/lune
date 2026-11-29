@@ -152,15 +152,8 @@ export function useVoiceRecorder() {
     reset();
   }, [reset]);
 
-  useEffect(
-    () => () => {
-      const current = session.current;
-      if (!current) return;
-      if (current.recorder.state !== "inactive") current.recorder.stop();
-      release(current);
-    },
-    [],
-  );
+  // Leaving (or a hidden/StrictMode remount) ends the recording for good, so the composer comes back idle.
+  useEffect(() => cancel, [cancel]);
 
   return { status, error, levels, elapsedMs, start, stop, cancel, clearError: useCallback(() => setError(null), []) };
 }

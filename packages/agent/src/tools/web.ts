@@ -17,7 +17,8 @@ export const webSearchTool = defineTool({
   input: z.object({ query: z.string().min(2).describe('What to search for, as you would type it into a search engine. Add "today" or a date for recent events.') }),
   category: "web",
   kind: "read",
-  timeoutMs: 60_000,
+  // Short, so a slow engine cannot hold a run. Up to three engines are tried in a row: the slowest good search seen took 11 s.
+  timeoutMs: 12_000,
   label: ({ query }) => `Searching the web for “${query}”…`,
   async execute({ query }) {
     const results = await searchWeb(query);
@@ -36,7 +37,8 @@ export const readWebpageTool = defineTool({
   input: z.object({ url: z.url({ protocol: /^https?$/ }).describe("Full URL of the page, starting with https://") }),
   category: "web",
   kind: "read",
-  timeoutMs: 45_000,
+  // Short, so a slow site cannot hold a run: the model is told the call timed out and goes on without the page.
+  timeoutMs: 10_000,
   label: ({ url }) => `Reading ${hostOf(url)}…`,
   async execute({ url }) {
     const text = (await readPage(url)).trim();

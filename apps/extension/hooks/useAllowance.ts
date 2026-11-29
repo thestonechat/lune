@@ -15,8 +15,13 @@ export const useBaseMint = () => useQuery({ ...queries.allowance(api), select: (
 export function useUpdateAllowance() {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: ({ periodLimit, proof }: { periodLimit: string; proof: OwnerProof }) => send({ type: 'allowance.update', periodLimit, proof }),
-    onSuccess: () => {
+    mutationFn: async ({ periodLimit, proof }: { periodLimit: string; proof: OwnerProof }) => {
+      const approval = await send({ type: 'allowance.update', periodLimit, proof });
+      // Signed but not applied on-chain: the old limit still stands.
+      if (approval.status !== 'executed') throw new Error(approval.error ?? "Couldn't change the limit. Try again.");
+      return approval;
+    },
+    onSettled: () => {
       void client.invalidateQueries({ queryKey: allowanceKeys.all });
       void client.invalidateQueries({ queryKey: approvalKeys.all });
     },

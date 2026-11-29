@@ -2,6 +2,8 @@ import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { lazy, Suspense, useState } from 'react';
 import { OrbitMark } from '@/components/ui/Brand';
+import { Button } from '@/components/ui/Button';
+import { EmptyState } from '@/components/ui/EmptyState';
 import { useVaultStatus } from '@/hooks/useVault';
 import { api } from '@/lib/api/client';
 import { queries } from '@/lib/queries';
@@ -65,6 +67,25 @@ function Splash() {
   );
 }
 
+/** Signing in or loading the wallet failed (offline, server down): not "no wallet", so never onboarding. */
+function Unreachable({ retrying, onRetry }: { retrying: boolean; onRetry: () => void }) {
+  return (
+    <div className="flex h-full flex-col justify-center">
+      <EmptyState
+        icon={<OrbitMark />}
+        title="Can't reach Lune"
+        action={
+          <Button variant="secondary" loading={retrying} onClick={onRetry}>
+            Try again
+          </Button>
+        }
+      >
+        Check your connection, then try again.
+      </EmptyState>
+    </div>
+  );
+}
+
 export function App() {
   const vault = useVaultStatus();
   const route = useRoute();
@@ -89,6 +110,7 @@ export function App() {
     const resume = onboarding?.resume ?? vault.data.exists;
     content = <OnboardingScreen key="onboarding" resume={resume} onStart={() => setOnboarding({ resume })} onFinished={finishOnboarding} />;
   } else if (!unlocked) content = <UnlockScreen key="unlock" />;
+  else if (wallet.isError && !wallet.data) content = <Unreachable retrying={wallet.isFetching} onRetry={() => void wallet.refetch()} />;
   else if (wallet.isPending || (wallet.data && allowance.isPending)) content = <Splash />;
   else
     content = (

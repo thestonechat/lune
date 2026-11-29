@@ -84,7 +84,7 @@ function parseDuckDuckGoLite(markdown: string): SearchResult[] {
 /** "## [Title](link)" blocks; the snippet is the longest link text or line of the block. */
 function parseHeadingResults(markdown: string, target: (link: string) => string): SearchResult[] {
   return markdown
-    .split(/^## /m)
+    .split(/^(?:\d+\.\s+)?## /m)
     .slice(1)
     .flatMap((block) => {
       const heading = /^\[(.+?)\]\((\S+?)\)/.exec(block);

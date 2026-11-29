@@ -14,16 +14,19 @@ import { fetchJson } from "./http";
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const WBTC_MINT = "3NZ9JMVBmGAqocybic2c7LQCJScmgsAZ6vQqTDzcqmJh";
 const WETH_MINT = "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs";
+const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+const JUP_MINT = "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN";
+const BONK_MINT = "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263";
 
 /** Majors resolve without a search, which also keeps look-alike tickers out. */
 const KNOWN_MINTS: Record<string, string> = {
   sol: SOL_MINT,
   solana: SOL_MINT,
-  usdc: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+  usdc: USDC_MINT,
   usdt: "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB",
-  jup: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-  jupiter: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN",
-  bonk: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263",
+  jup: JUP_MINT,
+  jupiter: JUP_MINT,
+  bonk: BONK_MINT,
   wif: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
   btc: WBTC_MINT,
   bitcoin: WBTC_MINT,
@@ -31,6 +34,14 @@ const KNOWN_MINTS: Record<string, string> = {
   eth: WETH_MINT,
   ethereum: WETH_MINT,
   weth: WETH_MINT,
+  // The wallet's own test tokens (devnet) have no market: each is priced as the mainnet token it stands for
+  // (`tokens.price_mint`). A search for "tUSD" would find some unrelated token of that name.
+  tusd: USDC_MINT,
+  tsol: SOL_MINT,
+  tbtc: WBTC_MINT,
+  teth: WETH_MINT,
+  tjup: JUP_MINT,
+  tbonk: BONK_MINT,
 };
 
 export const FLOW_WINDOWS = ["5m", "1h", "6h", "24h"] as const;

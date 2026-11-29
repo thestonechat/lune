@@ -12,7 +12,8 @@ import { useVaultStatus } from './useVault';
  */
 export function useOwnerProof() {
   const enrolled = useVaultStatus().data?.touchId === true;
-  const request = useQuery({ queryKey: vaultKeys.touchId, queryFn: () => send({ type: 'touchId.request' }), enabled: enrolled, staleTime: Infinity });
+  // Asked again by every form (Touch ID may have been set up or removed in another page since).
+  const request = useQuery({ queryKey: vaultKeys.touchId, queryFn: () => send({ type: 'touchId.request' }), enabled: enrolled, staleTime: Infinity, refetchOnMount: 'always' });
   const [password, setPassword] = useState('');
   const [preferPassword, setPreferPassword] = useState(false);
   const [touchIdError, setTouchIdError] = useState<string | null>(null);

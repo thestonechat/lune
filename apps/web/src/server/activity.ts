@@ -106,6 +106,8 @@ export async function readActivity(userId: string, cursor?: string, limit = PAGE
           eq(transactions.walletId, wallet.id),
           ne(transactions.tokenId, token.id),
           or(eq(transactions.kind, "transfer"), and(eq(transactions.kind, "swap"), ne(transactions.boughtTokenId, token.id))),
+          // Only what the chain has settled: a transaction still on its way is not yet something that happened.
+          inArray(transactions.status, ["confirmed", "finalized", "failed"]),
           isNotNull(transactions.signature),
           after ? lt(transactions.createdAt, after.at) : undefined,
           until ? gte(transactions.createdAt, until.at) : undefined,

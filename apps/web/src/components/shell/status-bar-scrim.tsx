@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, type RefObject } from "react";
 
 /**
  * The installed app's status bar is translucent (black-translucent), so content scrolled up would run under the clock
- * and the Dynamic Island. Once the page scrolls, this frosts that band, like a native bar. Zero height wherever
- * `safe-area-inset-top` is 0 (browsers, Android, landscape).
+ * and the Dynamic Island. Once the screen's scroller moves, this frosts that band, like a native bar. Zero height
+ * wherever `safe-area-inset-top` is 0 (browsers, Android, landscape).
  */
-export function StatusBarScrim() {
+export function StatusBarScrim({ scroller }: { scroller: RefObject<HTMLElement | null> }) {
   const band = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const onScroll = () => band.current?.toggleAttribute("data-scrolled", window.scrollY > 4);
+    const el = scroller.current;
+    if (!el) return;
+    const onScroll = () => band.current?.toggleAttribute("data-scrolled", el.scrollTop > 4);
     onScroll();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    return () => window.removeEventListener("scroll", onScroll);
-  }, []);
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [scroller]);
   return (
     <div
       ref={band}

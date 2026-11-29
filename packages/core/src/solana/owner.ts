@@ -27,7 +27,7 @@ import type { PasskeyAssertion } from "../contracts/signing";
 import type { SolanaAddress } from "../types";
 import { aiRoleActions, authorityInfo, findRole, loadAccount, readLimits, swapInstructions, toSlots, transferInstructions, type LoadedAccount, type OwnerKey, type Swap, type Transfer } from "./account";
 import type { ChainContext } from "./context";
-import { buildTransaction, sendTransaction, type TxOutcome } from "./tx";
+import { buildTransaction, sendTransaction, type SendOptions, type TxOutcome } from "./tx";
 
 export type OwnerAction =
   /**
@@ -159,12 +159,18 @@ async function webauthnSignature({ authenticatorData, clientDataJSON, signature 
   };
 }
 
-export async function submitOwnerAction(ctx: ChainContext, request: OwnerRequest, challenge: OwnerChallenge, proof: OwnerProof): Promise<TxOutcome> {
+export async function submitOwnerAction(
+  ctx: ChainContext,
+  request: OwnerRequest,
+  challenge: OwnerChallenge,
+  proof: OwnerProof,
+  options: Pick<SendOptions, "beforeSend"> = {},
+): Promise<TxOutcome> {
   if (challenge.type === "device" && proof.type === "device" && request.owner.type === "device") {
     const tx = new VersionedTransaction(VersionedMessage.deserialize(Buffer.from(challenge.message, "base64")));
     tx.sign([ctx.feePayer]);
     tx.addSignature(new PublicKey(request.owner.publicKey), Buffer.from(proof.signature, "base64"));
-    return sendTransaction(ctx, tx);
+    return sendTransaction(ctx, tx, options);
   }
   if (challenge.type === "passkey" && proof.type === "passkey" && request.owner.type === "passkey") {
     const { setup, authorize, after } = await planFor(ctx, request);
@@ -182,7 +188,7 @@ export async function submitOwnerAction(ctx: ChainContext, request: OwnerRequest
     // The precompile instruction must sit directly before the Swig instruction, so nothing goes in between.
     const tx = await buildTransaction(ctx, [...setup, ...authorized, ...after]);
     tx.sign([ctx.feePayer]);
-    return sendTransaction(ctx, tx);
+    return sendTransaction(ctx, tx, options);
   }
   throw new Error("Owner key, challenge and proof are of different types");
 }

@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 /** Standalone, centered column for adding a device: the phone side of "Add to phone", and /link. */
 export function PairShell({ children, eyebrow = "Add to phone" }: { children: ReactNode; eyebrow?: string }) {
   return (
-    <Screen tabbed={false} className="flex min-h-dvh flex-col">
+    <Screen tabbed={false} className="flex flex-col">
       <header className="flex min-h-11 items-center pt-2">
         <Wordmark className="text-[28px]" />
       </header>

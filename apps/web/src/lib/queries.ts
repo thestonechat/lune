@@ -133,14 +133,17 @@ export const approvalQueries = {
       staleTime: 5 * SECOND,
       refetchInterval: status === "pending" && !liveUpdates() ? 10 * SECOND : false,
     }),
-  /** Starts from the pending list's copy; polls while pending — the fallback for Realtime on `approval:<id>` (useApprovalLive). */
+  /**
+   * Starts from the pending list's copy; polls while pending, and while approved (signed, executing on-chain) until it
+   * lands — the fallback for Realtime on `approval:<id>` (useApprovalLive).
+   */
   detail: (qc: QueryClient, id: string) => {
     const listKey = approvalQueries.list("pending").queryKey;
     return queryOptions({
       queryKey: queryKeys.approvals.detail(id),
       queryFn: () => api.getApproval(id),
       staleTime: 5 * SECOND,
-      refetchInterval: (q) => (q.state.data?.status === "pending" ? 3 * SECOND : false),
+      refetchInterval: (q) => (q.state.data?.status === "pending" || q.state.data?.status === "approved" ? 3 * SECOND : false),
       ...fromList(qc, listKey, () => qc.getQueryData(listKey)?.find((approval) => approval.id === id)),
     });
   },

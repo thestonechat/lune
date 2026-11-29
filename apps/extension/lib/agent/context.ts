@@ -25,8 +25,15 @@ export function contextSource({ url, title }: { url?: string | null; title?: str
   return title ?? null;
 }
 
-/** The API's message context; a page URL the server wouldn't accept (about:blank, file paths …) is left out. */
+/** Where a page is, without what its address may carry: the http(s) origin and path, no query string or fragment (tokens, ids). */
+function pageAddress(url: string | null): string | undefined {
+  if (!url || !URL.canParse(url)) return undefined;
+  const { protocol, origin, pathname } = new URL(url);
+  return protocol === 'http:' || protocol === 'https:' ? origin + pathname : undefined;
+}
+
+/** The API's message context; of the page only its origin and path go along (nothing for about:blank, file paths …). */
 export function toMessageContext({ selection, url }: SelectionContext): MessageContext {
   const trimmed = selection.trim().slice(0, MAX_SELECTION_LENGTH);
-  return messageContextSchema.safeParse({ selection: trimmed, url }).data ?? { selection: trimmed };
+  return messageContextSchema.safeParse({ selection: trimmed, url: pageAddress(url) }).data ?? { selection: trimmed };
 }

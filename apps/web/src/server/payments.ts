@@ -12,13 +12,13 @@
  */
 import type { ActionOutcome, PayRequest } from "@lune/agent";
 import { formatUnits, type BalanceChange, type Counterparty, type Money, type Simulation, type Warning } from "@lune/core/contracts";
-import { explorerUrl, getAllowance, getBalance, openKeypair, simulateTransfer, transferToken, type SimulationResult, type TxOutcome } from "@lune/core/solana";
+import { explorerUrl, findOutcome, getAllowance, getBalance, openKeypair, simulateTransfer, transferToken, UnconfirmedError, type SendOptions, type SimulationResult, type TxOutcome } from "@lune/core/solana";
 import { asSolanaAddress, type SolanaAddress } from "@lune/core/types";
 import { contactAddresses, contacts, db, transactions, walletSigners } from "@lune/db";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, inArray, isNull, lt } from "drizzle-orm";
 import { logBlocked, type BlockedAttempt } from "./activity";
 import { findApprovalRequest, requestApprovalOnce } from "./approvals";
-import { ApiFailure } from "./http";
+import { ApiFailure, cutShortBefore, insist, notConfirmedYet } from "./http";
 import { aiSigner, chain, defaultToken, loadWallet, toToken, type TokenRow, type WalletRow } from "./wallet";
 
 /** Who is acting: a chat run (its approval card follows the owner's decision) or a rule on the schedule. */
@@ -30,6 +30,8 @@ type NewTransaction = Pick<
   "kind" | "direction" | "signer" | "tokenId" | "amount" | "counterpartyAddress" | "contactId" | "memo" | "boughtTokenId" | "boughtAmount" | "feeAmount"
 >;
 export type SendKey = { idempotencyKey: string; agentRunId: string | null };
+/** Told a transaction's signature just before it goes out (`sendTransaction`). */
+export type BeforeSend = NonNullable<SendOptions["beforeSend"]>;
 
 /** The attack demo runs only where the money is test money. */
 const demoMode = () => chain().network === "devnet";
@@ -43,10 +45,21 @@ export async function findSent(userId: string, idempotencyKey: string): Promise<
 }
 
 /**
- * Sends one transaction under an idempotency key and keeps a record of it whatever happens. The record is written
- * first, so a second call with the same key cannot send again.
+ * A transaction's outcome as its row has it. `errorCode` is why the smart account refused; a transaction that
+ * failed for any other reason has none.
  */
-export async function sendOnce(wallet: WalletRow, key: SendKey, record: NewTransaction, send: () => Promise<TxOutcome>): Promise<TransactionRow> {
+export function recordOf(outcome: TxOutcome): Pick<typeof transactions.$inferInsert, "status" | "signature" | "confirmedAt" | "errorCode" | "errorMessage"> {
+  const landed = outcome.status === "rejected" ? { signature: null, confirmedAt: null } : { signature: outcome.signature, confirmedAt: new Date().toISOString() };
+  if (outcome.status === "confirmed") return { ...landed, status: "confirmed" };
+  return { ...landed, status: "failed", errorCode: outcome.failure.refused ? outcome.failure.reason : null, errorMessage: outcome.failure.message };
+}
+
+/**
+ * Sends one transaction under an idempotency key and keeps a record of it whatever happens. The record is written
+ * first, so a second call with the same key cannot send again, and it has the signature before the transaction
+ * goes out (`send` is handed the hook for that): a request cut short leaves a row that says what may be on its way.
+ */
+export async function sendOnce(wallet: WalletRow, key: SendKey, record: NewTransaction, send: (beforeSend: BeforeSend) => Promise<TxOutcome>): Promise<TransactionRow> {
   const [claimed] = await db
     .insert(transactions)
     .values({ ...record, ...key, userId: wallet.userId, walletId: wallet.id, status: "building" })
@@ -58,34 +71,65 @@ export async function sendOnce(wallet: WalletRow, key: SendKey, record: NewTrans
     if (!row) throw new Error("The transaction record disappeared");
     return row;
   };
-  const outcome = await send().catch(async (error: unknown) => {
-    // Unreachable network or an expired blockhash: it was not confirmed and can no longer land.
-    await settle({ status: "dropped", errorMessage: error instanceof Error ? error.message : String(error) });
+  let outcome: TxOutcome;
+  try {
+    outcome = await send(async (signature) => {
+      await settle({ status: "submitted", signature });
+    });
+  } catch (error) {
+    // Sent, and whether it landed is not known: the row stays as it is, so that nothing is sent in its place.
+    if (error instanceof UnconfirmedError && !error.expired) throw notConfirmedYet();
+    // Never sent (an unreachable network, a refusal to take it), or its blockhash expired with no trace of it on-chain: it did not land and cannot.
+    await settle({ status: "dropped", signature: null, errorMessage: error instanceof Error ? error.message : String(error) });
     throw error;
-  });
-  const landed = { signature: outcome.status === "rejected" ? null : outcome.signature, confirmedAt: outcome.status === "rejected" ? null : new Date().toISOString() };
-  if (outcome.status === "confirmed") return settle({ ...landed, status: "confirmed" });
-  return settle({ ...landed, status: "failed", errorCode: outcome.failure.reason, errorMessage: outcome.failure.message });
+  }
+  return insist(`Recording transaction ${claimed.id}`, () => settle(recordOf(outcome)));
+}
+
+/**
+ * The AI key's sends that were left open: the request was cut short, or could not learn whether its transaction
+ * landed. The chain is asked what became of each; one that never got a signature was never sent. Called on the
+ * schedule. (An owner's transaction is settled with its approval: `settleApproved`.)
+ */
+export async function settleUnconfirmed(): Promise<void> {
+  const open = await db
+    .select()
+    .from(transactions)
+    .where(and(inArray(transactions.status, ["building", "submitted"]), isNull(transactions.approvalId), lt(transactions.updatedAt, cutShortBefore())))
+    .limit(20);
+  for (const row of open) {
+    try {
+      const landed = row.signature ? await findOutcome(chain(), row.signature) : null;
+      const record = landed ? recordOf(landed) : ({ status: "dropped", signature: null, errorMessage: "It was not confirmed in time, and can no longer be." } as const);
+      await db.update(transactions).set(record).where(and(eq(transactions.id, row.id), eq(transactions.status, row.status)));
+      console.warn(`[money] transaction ${row.id} was left ${row.status}; it is now ${record.status}`);
+    } catch (error) {
+      console.error(`[money] transaction ${row.id} could not be settled`, error);
+    }
+  }
 }
 
 type AiKey = Awaited<ReturnType<typeof openKeypair>>;
 
 /**
- * One transaction signed by the AI key alone (`send`), once per idempotency key. A refusal is logged as a blocked
- * attempt to move `record.amount` as `attempt` says.
+ * One transaction signed by the AI key alone (`send`), once per idempotency key. A refusal by the smart account
+ * (over the limit, or not what the key's role allows) is logged as a blocked attempt to move `record.amount` as
+ * `attempt` says. A transaction that failed for another reason (the bank short of a token, a stale blockhash) is on
+ * record as failed and is nobody's attack: the feed does not show it as one.
  */
 export async function sendWithAiKey(
   wallet: WalletRow,
   key: SendKey,
   record: NewTransaction,
   attempt: Pick<BlockedAttempt, "mint" | "to" | "injectionSuspected">,
-  send: (aiKey: AiKey) => Promise<TxOutcome>,
+  send: (aiKey: AiKey, beforeSend: BeforeSend) => Promise<TxOutcome>,
 ): Promise<TransactionRow> {
   const { secretCiphertext } = await aiSigner(wallet.id);
   if (!secretCiphertext) throw new Error("The wallet's AI key has no stored secret");
   const aiKey = await openKeypair(secretCiphertext);
-  const row = await sendOnce(wallet, key, record, () => send(aiKey));
-  if (row.status === "failed") {
+  const row = await sendOnce(wallet, key, record, (beforeSend) => send(aiKey, beforeSend));
+  if (row.status === "failed" && row.errorCode === null) console.warn(`[money] transaction ${row.id} by the AI key failed without being refused: ${row.errorMessage}`);
+  if (row.status === "failed" && row.errorCode !== null) {
     await logBlocked(wallet.userId, {
       ...attempt,
       reason: row.errorCode === "limit_exceeded" ? "limit_exceeded" : "other",
@@ -197,8 +241,8 @@ export async function payAsAgent(userId: string, request: PayRequest, origin: Or
   const transfer = { mint: token.mint, to: to.address, amount: value };
   const record = { kind: "transfer", direction: "outgoing", signer: "ai_agent", tokenId: token.id, amount: value, counterpartyAddress: to.address, contactId: to.contactId, memo: request.memo } as const;
   const pay = (demo: boolean) =>
-    sendWithAiKey(wallet, key, record, { mint: token.mint, to: to.address, injectionSuspected: demo }, (aiKey) =>
-      transferToken(chain(), { ...transfer, account: wallet.accountAddress, aiKey, skipPreflight: demo }),
+    sendWithAiKey(wallet, key, record, { mint: token.mint, to: to.address, injectionSuspected: demo }, (aiKey, beforeSend) =>
+      transferToken(chain(), { ...transfer, account: wallet.accountAddress, aiKey, skipPreflight: demo, beforeSend }),
     );
   if (saved && withinLimit) return toOutcome(await pay(false), amount, to);
 

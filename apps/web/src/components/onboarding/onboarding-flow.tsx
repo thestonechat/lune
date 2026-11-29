@@ -1,5 +1,6 @@
 "use client";
 
+import { useIsMutating } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { useState } from "react";
@@ -31,11 +32,13 @@ export function OnboardingFlow() {
   const [owner, setOwner] = useState<NewOwner | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
   const index = numbered.indexOf(step);
+  // No going back while a step is still working (passkey, wallet creation, sign-in, join): its result would land on the wrong screen.
+  const busy = useIsMutating() > 0;
 
   return (
-    <Screen tabbed={false} className="flex min-h-dvh flex-col">
-      {index > 0 && <StepHeader index={index} onBack={approval ? undefined : () => setStep(numbered[index - 1])} />}
-      {step === "existing" && !join && <StepHeader onBack={() => setStep("welcome")} />}
+    <Screen tabbed={false} className="flex flex-col">
+      {index > 0 && <StepHeader index={index} onBack={approval || busy ? undefined : () => setStep(numbered[index - 1])} />}
+      {step === "existing" && !join && <StepHeader onBack={busy ? undefined : () => setStep("welcome")} />}
       <AnimatePresence mode="wait" initial={false}>
         <motion.div
           key={step}

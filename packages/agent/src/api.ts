@@ -15,8 +15,9 @@
  *
  * Errors are `ApiError` from @lune/core/contracts.
  */
+import { textSchema } from "@lune/core/contracts";
 import { z } from "zod";
-import { agentEventSchema, MAX_VOICE_PEAKS, messageContextSchema } from "./events";
+import { MAX_VOICE_PEAKS, messageContextSchema, readEvent } from "./events";
 import { buildTimeline, type Timeline } from "./timeline";
 
 export const MAX_MESSAGE_LENGTH = 4_000;
@@ -40,7 +41,7 @@ export function voiceMimeType(bytes: Uint8Array): VoiceMimeType | null {
 }
 
 export const sendMessageRequestSchema = z.object({
-  text: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
+  text: textSchema.trim().min(1).max(MAX_MESSAGE_LENGTH),
   /** Text the user selected on a page, and where: sent along as page context instead of being pasted into `text`. */
   context: messageContextSchema.nullish(),
   /**
@@ -77,7 +78,8 @@ export type Transcription = z.infer<typeof transcriptionSchema>;
 export const conversationSnapshotSchema = z.object({
   conversationId: z.uuid(),
   cursor: z.number().int(),
-  events: z.array(agentEventSchema),
+  // An event this build cannot read (a newer build wrote it, or a broken one) is left out: one bad row must not keep the conversation from opening.
+  events: z.array(z.unknown()).transform((rows) => rows.flatMap((row) => readEvent(row) ?? [])),
 });
 export type ConversationSnapshot = z.infer<typeof conversationSnapshotSchema>;
 

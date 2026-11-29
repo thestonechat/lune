@@ -28,7 +28,7 @@ function OnRouteChange({ target }: { target: RefObject<HTMLDivElement | null> })
 export function PageTransition({ children }: { children: ReactNode }) {
   const ref = useRef<HTMLDivElement>(null);
   return (
-    <div ref={ref}>
+    <div ref={ref} className="relative min-h-0 flex-1">
       {children}
       <OnRouteChange target={ref} />
     </div>

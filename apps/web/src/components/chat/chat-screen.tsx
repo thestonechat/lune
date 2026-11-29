@@ -15,8 +15,9 @@ import { useKeyboardViewport } from "./use-keyboard-viewport";
 const PLACEHOLDER = { idle: "Ask Lune anything", running: "Add to this…" };
 
 /**
- * Full-height chat above the tab bar: the user's one conversation with Lune. With the iOS keyboard up it fits the
- * visual viewport instead, so the composer rides directly on the keyboard.
+ * Fills the screen area above the tab bar: the user's one conversation with Lune. With the iOS keyboard up it is
+ * pinned to the visual viewport instead, so the composer rides directly on the keyboard, and drops back into the
+ * screen area the moment the keyboard closes.
  */
 export function ChatScreen() {
   const { timeline, busy, connection, send, stop, voice, retry } = useAgentChat();
@@ -36,8 +37,8 @@ export function ChatScreen() {
   }, [setDraft]);
   return (
     <div
-      className="fixed inset-x-0 top-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-30"
-      style={keyboard ? { top: keyboard.top, height: keyboard.height, bottom: "auto" } : undefined}
+      className={keyboard ? "fixed inset-x-0 z-50" : "absolute inset-0"}
+      style={keyboard ? { top: keyboard.top, height: keyboard.height } : undefined}
     >
       <main className="mx-auto flex h-full w-full max-w-md flex-col">
         <header className="flex items-center gap-3 border-b border-line/60 px-gutter pt-safe pb-2.5">

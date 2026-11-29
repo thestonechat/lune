@@ -39,7 +39,7 @@ function AllowanceForm({ allowance, onClose }: { allowance: Allowance | null; on
   const periodLimit = allowanceBaseUnits(value);
   const unchanged = periodLimit === allowance?.periodLimit;
   const raising = periodLimit !== null && !!allowance && BigInt(periodLimit) > BigInt(allowance.periodLimit);
-  const error = update.error instanceof MessageError && update.error.code === 'wrong_password' ? 'That password is not right.' : (update.error?.message ?? null);
+  const wrong = update.error instanceof MessageError && update.error.code === 'wrong_password';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -66,7 +66,12 @@ function AllowanceForm({ allowance, onClose }: { allowance: Allowance | null; on
               Lune could send up to {formatAllowance(Number(value))} a day without asking — up from {formatAllowance(Number(current))}.
             </Callout>
           )}
-          <OwnerProofField proof={proof} error={error} />
+          {update.error && !wrong && (
+            <Callout tone="danger" title="Limit not changed">
+              {update.error.message}
+            </Callout>
+          )}
+          <OwnerProofField proof={proof} error={wrong ? 'That password is not right.' : null} />
           <Button type="submit" size="lg" block loading={update.isPending} disabled={!periodLimit || unchanged || !proof.ready} icon={<Fingerprint className="size-4" />}>
             {update.isPending ? 'Saving…' : 'Save'}
           </Button>

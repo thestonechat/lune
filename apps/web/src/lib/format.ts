@@ -14,13 +14,24 @@ export function formatAmount(value: number, symbol: string) {
 
 export const formatMoney = (m: Money) => formatAmount(toNumber(m.amount, m.token), m.token.symbol);
 
+/**
+ * A server-written sentence with every "<number> <SYMBOL>" formatted as everywhere else: "Bought 0.140503008 tSOL for
+ * 10 tUSD" → "Bought 0.1405 tSOL for 10.00 tUSD". Only token-like symbols (SOL, tSOL, tUSD, BONK…) are touched.
+ */
+export const formatAmountsIn = (text: string) =>
+  text.replace(/\b(\d[\d,]*(?:\.\d+)?) (t?[A-Z][A-Z0-9]{1,9})\b/g, (_, n: string, symbol: string) => formatAmount(Number(n.replaceAll(",", "")), symbol));
+
 /** "+0.2146 SOL" / "−40.00 tUSD" — real minus sign so the sign never relies on color. */
 export function formatDelta(change: BalanceChange) {
   const value = toNumber(change.delta, change.token);
   return `${value > 0 ? "+" : value < 0 ? "−" : ""}${formatAmount(Math.abs(value), change.token.symbol)}`;
 }
 
-export const formatPct = (n: number) => `${n > 0 ? "+" : n < 0 ? "−" : ""}${Math.abs(n).toFixed(1)}%`;
+/** "+1.2%" / "−0.4%"; a change that rounds to nothing reads "0.0%", never "−0.0%". */
+export function formatPct(n: number) {
+  const shown = Math.round(n * 10) / 10;
+  return `${shown > 0 ? "+" : shown < 0 ? "−" : ""}${Math.abs(shown).toFixed(1)}%`;
+}
 
 export const shortAddress = (a: string, n = 4) => (a.length <= n * 2 + 1 ? a : `${a.slice(0, n)}…${a.slice(-n)}`);
 

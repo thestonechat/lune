@@ -130,9 +130,13 @@ function matchContacts(contacts: readonly WalletContact[], name: string): Wallet
   return contacts.filter((contact) => names(contact).some((value) => value.split(" ").includes(wanted) || value.startsWith(wanted)));
 }
 
+/** Every unbroken run of base58 characters in a text. An address in it is one of these, whole. */
+const BASE58_RUNS = /[1-9A-HJ-NP-Za-km-z]+/g;
+
 /**
  * Who a payment goes to. When that is not clear, the tool's result instead: what to ask the user, and for the UI
- * what was looked up and that Lune `didNot` go on ("didn't send anything"). Never guesses an address.
+ * what was looked up and that Lune `didNot` go on ("didn't send anything"). Never guesses an address, and never
+ * repeats to the model what it passed as `to`: the result becomes part of what the conversation "has seen".
  */
 export async function resolveRecipient(to: string, context: ToolContext, didNot: string): Promise<Counterparty | ToolResult> {
   const contacts = await context.wallet.listContacts(context.userId);
@@ -140,10 +144,13 @@ export async function resolveRecipient(to: string, context: ToolContext, didNot:
   if (isSolanaAddress(text)) {
     const address = asSolanaAddress(text);
     const owner = contacts.find((contact) => contact.addresses.includes(address));
-    // An address is the one thing a model has to copy letter by letter, and one wrong letter is another wallet: it has to be in the conversation as written.
-    if (!owner && ![...context.userTexts, ...context.toolOutputs].some((seen) => seen.includes(text))) {
+    // An address is the one thing a model has to copy letter by letter, and one wrong letter is another wallet: it has to
+    // stand in the conversation whole, as written. A copy with an end cut off is only part of a run there, so it does not count.
+    const given = new Set([...context.userTexts, ...context.toolOutputs].flatMap((seen) => seen.match(BASE58_RUNS) ?? []));
+    if (!owner && !given.has(text)) {
       return {
-        content: `The address ${text} is nowhere in this conversation, so it may have been mistyped. Never write an address from memory: ask the user to send it again.`,
+        // Never names the address: this text joins the tool outputs, where it would make the mistyped address "given" for the next try.
+        content: "That address is nowhere in this conversation, so it may have been mistyped. Never write an address from memory: ask the user to send it again.",
         summary: "Checked the address and couldn't find it in this chat",
         detail: `That address isn't in this chat as you wrote it, so Lune ${didNot}.`,
       };
@@ -155,14 +162,14 @@ export async function resolveRecipient(to: string, context: ToolContext, didNot:
   if (!match) {
     const known = contacts.map((contact) => contact.name).join(", ") || "none";
     return {
-      content: `No saved contact matches "${to}". Saved contacts: ${known}. Ask the user who they mean or for the address; never guess an address.`,
+      content: `No saved contact goes by that name. Saved contacts: ${known}. Ask the user who they mean or for the address; never guess an address.`,
       summary: "Checked contacts and found no matches",
       detail: `${text} isn't in your contacts, so Lune ${didNot}.`,
     };
   }
   if (matches.length > 1) {
     const names = matches.map((contact) => contact.name).join(" or ");
-    return { content: `"${to}" could be ${names}. Ask the user which one.`, summary: "Checked contacts and found more than one match", detail: `"${text}" could be ${names}, so Lune ${didNot}.` };
+    return { content: `That name could be ${names}. Ask the user which one.`, summary: "Checked contacts and found more than one match", detail: `"${text}" could be ${names}, so Lune ${didNot}.` };
   }
   const [address] = match.addresses;
   if (!address) {
@@ -224,6 +231,29 @@ async function report(outcome: ActionOutcome, action: { what: string; did: strin
   return { content, summary: "Transaction rejected on-chain", detail: `That's over ${capOf(await context.wallet.getAllowance(context.userId))}, so Solana refused it.` };
 }
 
+/** Longer than the wallet waits for the network to confirm a transaction (two minutes), so a payment or swap reports how it ended instead of being cut off first. */
+const ACT_TIMEOUT_MS = 150_000;
+
+const IN_PROGRESS: ToolResult = {
+  content:
+    "ALREADY IN PROGRESS. This very action is already being processed and the network has not confirmed it yet, so nothing was sent a second time. " +
+    "Do not call the tool again for it: it may still go through. Tell the user it is not confirmed yet, and that their activity will show how it ended.",
+  summary: "Found it still waiting for the network",
+  detail: "This is already being processed and the network hasn't confirmed it yet, so Lune didn't send it a second time.",
+};
+
+/**
+ * The outcome of `pay` or `swap`; null = it is under way and how it ends is not known yet: an earlier attempt of this
+ * very call (the same idempotency key, after a crash or a timeout) is still being processed, or this one went out and
+ * the network has not confirmed it in time. The provider says so with an error that carries `code: "conflict"`.
+ */
+async function outcomeOf(acting: Promise<ActionOutcome>): Promise<ActionOutcome | null> {
+  return acting.catch((error: unknown) => {
+    if (error instanceof Error && "code" in error && error.code === "conflict") return null;
+    throw error;
+  });
+}
+
 export const payTool = defineTool({
   name: "pay",
   description:
@@ -236,14 +266,15 @@ export const payTool = defineTool({
   }),
   category: "wallet",
   kind: "act",
-  timeoutMs: 90_000,
+  timeoutMs: ACT_TIMEOUT_MS,
   label: ({ to, amount }) => `Paying ${isSolanaAddress(to.trim()) ? `${to.trim().slice(0, 4)}…${to.trim().slice(-4)}` : to} $${amount}…`,
   async execute({ to, amount, memo }, context) {
     const recipient = await resolveRecipient(to, context, "didn't send anything");
     if ("content" in recipient) return recipient;
     const { balance } = await context.wallet.getOverview(context.userId);
     const value: Money = { token: balance.token, amount: parseUnits(amount, balance.token.decimals).toString() };
-    const outcome = await context.wallet.pay(context.userId, { to: recipient, amount: value, memo: memo ?? null, idempotencyKey: context.toolCallId });
+    const outcome = await outcomeOf(context.wallet.pay(context.userId, { to: recipient, amount: value, memo: memo ?? null, idempotencyKey: context.toolCallId }));
+    if (outcome === null) return IN_PROGRESS;
     return report(outcome, { what: `Paying ${money(value)} to ${who(recipient)}`, did: "sent it", to: recipient }, context);
   },
 });
@@ -308,10 +339,11 @@ export const swapTool = defineTool({
   input: swapInput,
   category: "wallet",
   kind: "act",
-  timeoutMs: 90_000,
+  timeoutMs: ACT_TIMEOUT_MS,
   label: (input) => `Swapping ${pairOf(input)}…`,
   async execute(input, context) {
-    const outcome = await context.wallet.swap(context.userId, { ...toOrder(input), idempotencyKey: context.toolCallId });
+    const outcome = await outcomeOf(context.wallet.swap(context.userId, { ...toOrder(input), idempotencyKey: context.toolCallId }));
+    if (outcome === null) return IN_PROGRESS;
     return report(outcome, { what: describeSwap(outcome), did: "made the swap", to: null }, context);
   },
 });

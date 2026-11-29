@@ -11,7 +11,7 @@ export const SESSION_TOKEN_KEY = 'lune:session-token';
 export interface Auth {
   /** The current token, if any. */
   token(): Promise<string | null>;
-  /** A fresh token after a 401 (re-login with the device key), or null when that isn't possible (locked, no wallet). */
+  /** A fresh token after a 401 (re-login with the device key), or null when that isn't possible (locked, no wallet). Rejects when signing in failed. */
   refresh(): Promise<string | null>;
 }
 
@@ -27,7 +27,8 @@ export async function writeToken(token: string | null): Promise<void> {
 
 let auth: Auth = {
   token: readToken,
-  refresh: () => send({ type: 'session.refresh' }).catch(() => null),
+  // A failed sign-in (offline, server down) rejects: only a real null means "locked or no wallet", which shows onboarding.
+  refresh: () => send({ type: 'session.refresh' }),
 };
 
 export const getAuth = (): Auth => auth;

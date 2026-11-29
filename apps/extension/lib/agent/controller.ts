@@ -31,18 +31,41 @@ export function messageOf(error: unknown): string {
   return error.status === 401 ? 'Your session ended. Unlock Lune and try again.' : error.message;
 }
 
+/** A failed open or a stream refused for good is retried after this, doubling up to the cap, until it works again. */
+const RETRY_MS = 2_000;
+const MAX_RETRY_MS = 30_000;
+
+/** Waits `ms`, or less if `signal` aborts first. */
+const pause = (ms: number, signal: AbortSignal) =>
+  new Promise<void>((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', done);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    signal.addEventListener('abort', done);
+  });
+
 export function createChatController(client: ChatClient, listener: ChatListener): ChatController {
   let stream: AbortController | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
+  /** Opens and follows until aborted; any failure says so and starts over from a fresh open (which clears the error). */
   async function follow(signal: AbortSignal) {
-    try {
-      const timeline = await client.open();
-      if (signal.aborted) return;
-      listener.load(timeline);
-      for await (const event of client.events(timeline.cursor, signal)) listener.event(event);
-    } catch (error) {
-      if (!signal.aborted) listener.error(messageOf(error));
+    let wait = RETRY_MS;
+    while (!signal.aborted) {
+      try {
+        const timeline = await client.open();
+        if (signal.aborted) return;
+        listener.load(timeline);
+        wait = RETRY_MS;
+        for await (const event of client.events(timeline.cursor, signal)) listener.event(event);
+      } catch (error) {
+        if (!signal.aborted) listener.error(messageOf(error));
+      }
+      await pause(wait, signal);
+      wait = Math.min(wait * 2, MAX_RETRY_MS);
     }
   }
 

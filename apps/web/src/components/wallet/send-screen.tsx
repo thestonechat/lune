@@ -7,7 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { ChevronLeft } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter } from "next/navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BackButton, InlineTitle, Screen } from "@/components/ui/screen";
 import { useContacts } from "@/hooks/use-contacts";
 import { useCreateSend, useSendTokens } from "@/hooks/use-send";
@@ -52,17 +52,32 @@ export function SendScreen() {
     setReviewing(true);
   };
 
-  const closeReview = () => {
-    setReviewing(false);
-    const open = create.data;
-    if (open?.status === "pending" && !settled.current.has(open.id)) {
+  /** Nobody is going to sign it: take the request back (once). */
+  const withdraw = useCallback(
+    (open: Approval | undefined) => {
+      if (open?.status !== "pending" || settled.current.has(open.id)) return;
       settled.current.add(open.id);
       void api
         .rejectApproval(open.id)
         .catch(() => undefined)
         .finally(() => qc.invalidateQueries({ queryKey: queryKeys.approvals.all }));
-    }
+    },
+    [qc],
+  );
+
+  const closeReview = () => {
+    const open = create.data;
+    // Signed and on its way: the sheet stays until the result is in.
+    if (open && qc.isMutating({ mutationKey: queryKeys.approvals.decide(open.id) })) return;
+    setReviewing(false);
+    withdraw(open);
   };
+
+  // The request can arrive after the sheet was closed: withdraw it then.
+  const created = create.data;
+  useEffect(() => {
+    if (!reviewing) withdraw(created);
+  }, [reviewing, created, withdraw]);
 
   const onSigned = (approval: Approval) => {
     settled.current.add(approval.id);
@@ -76,7 +91,7 @@ export function SendScreen() {
   const payload = sent?.payload.kind === "payment" ? sent.payload : null;
 
   return (
-    <Screen tabbed={false} className="flex min-h-dvh flex-col">
+    <Screen tabbed={false} className="flex flex-col">
       {step !== "done" && (
         <header className="mb-5 flex min-h-11 items-center gap-1 pt-2">
           {step === "amount" ? (

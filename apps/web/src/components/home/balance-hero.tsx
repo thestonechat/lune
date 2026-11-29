@@ -15,7 +15,7 @@ export function BalanceHero() {
         <div className="flex flex-wrap items-end gap-x-3 gap-y-2">
           <UsdHero value={p.totalUsd} />
           {p.change24hPct !== null && (
-            <StatusPill tone={p.change24hPct >= 0 ? "ok" : "danger"} className="mb-2">
+            <StatusPill tone={Math.round(p.change24hPct * 10) >= 0 ? "ok" : "danger"} className="mb-2">
               {formatPct(p.change24hPct)} today
             </StatusPill>
           )}

@@ -11,7 +11,7 @@ import { Skeleton } from "@/components/ui/skeleton";
  */
 export function ApprovalShell({ children }: { children: ReactNode }) {
   return (
-    <Screen tabbed={false} footer className="flex min-h-dvh flex-col">
+    <Screen tabbed={false} footer className="flex flex-col">
       <header className="flex min-h-11 items-center justify-between pt-2">
         <Link href="/" aria-label="Lune home" className="-ml-1 inline-flex min-h-11 items-center px-1">
           <Wordmark className="text-[28px]" />

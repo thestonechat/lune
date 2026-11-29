@@ -23,11 +23,8 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
     panel.current?.focus();
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && closeRef.current();
     document.addEventListener("keydown", onKey);
-    const overflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
     return () => {
       document.removeEventListener("keydown", onKey);
-      document.body.style.overflow = overflow;
       previous?.focus();
     };
   }, [open]);
@@ -49,7 +46,7 @@ export function Sheet({ open, onClose, title, children }: { open: boolean; onClo
             aria-modal="true"
             aria-labelledby={titleId}
             tabIndex={-1}
-            className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto rounded-t-[28px] border border-b-0 border-line bg-surface px-gutter pt-3 pb-safe outline-none"
+            className="relative max-h-[88dvh] w-full max-w-md overflow-y-auto overscroll-contain rounded-t-[28px] border border-b-0 border-line bg-surface px-gutter pt-3 pb-safe outline-none"
             initial={{ y: "100%" }}
             animate={{ y: 0, transition: sheetSpring }}
             exit={{ y: "100%", transition: { duration: duration.base, ease: "easeIn" } }}

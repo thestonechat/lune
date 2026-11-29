@@ -3,7 +3,7 @@
 import { ExternalLink, ShieldAlert } from "lucide-react";
 import { motion } from "motion/react";
 import type { ActivityItem } from "@/lib/api/types";
-import { formatDateTime, formatMoney, shortAddress } from "@/lib/format";
+import { formatAmountsIn, formatDateTime, formatMoney, shortAddress } from "@/lib/format";
 import { buttonClass } from "@/components/ui/button";
 
 export type BlockedItem = Extract<ActivityItem, { type: "blocked" }>;
@@ -14,11 +14,15 @@ const because: Record<BlockedItem["reason"], string> = {
   other: "",
 };
 
-/** "Failed to send 1,342.18 tUSD to 9XeV…tR7x because it's over your daily cap." */
+/**
+ * "Failed to send 1,342.18 tUSD to 9XeV…tR7x because it's over your daily cap." Any other reason is the server's own
+ * words: "Failed to send 0.5 tSOL to Nika. The wallet holds 0.1 tSOL, less than this payment."
+ */
 function sentence(item: BlockedItem) {
   const what = item.amount ? formatMoney(item.amount) : "money";
   const to = item.counterparty ? ` to ${item.counterparty.name ?? shortAddress(item.counterparty.address)}` : "";
-  return `Failed to send ${what}${to}${because[item.reason]}.`;
+  const why = item.reason === "other" && item.errorMessage ? ` ${formatAmountsIn(item.errorMessage)}` : "";
+  return `Failed to send ${what}${to}${because[item.reason]}.${why}`;
 }
 
 /** Over the cap → the chain rejected a real transaction. Unknown recipient → Lune's server never signed one. */

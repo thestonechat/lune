@@ -9,7 +9,6 @@ import { approvalAmount, approvalTitle } from "@/lib/describe";
 import { toNumber } from "@/lib/format";
 import { AmountDisplay } from "@/components/ui/amount";
 import { Button, ButtonLink } from "@/components/ui/button";
-import { Eyebrow } from "@/components/ui/card";
 import { cn } from "@/components/ui/cn";
 
 const decided: Partial<Record<Approval["status"], { Icon: typeof CircleCheck; text: string; tone: string }>> = {
@@ -27,7 +26,8 @@ const decided: Partial<Record<Approval["status"], { Icon: typeof CircleCheck; te
 export function ApprovalWidget({ approval: initial }: { approval: Approval }) {
   const { data } = useApproval(initial.id);
   const approval = data ?? initial;
-  const decide = useDecideApproval(approval.id);
+  // Reject only: approving happens on /approve/<id>, whose prepared request preparing here would overwrite.
+  const decide = useDecideApproval(approval.id, false);
   const amount = approvalAmount(approval);
   const outcome = decided[approval.status];
   const risky = !outcome && isRiskyApproval(approval);
@@ -42,7 +42,9 @@ export function ApprovalWidget({ approval: initial }: { approval: Approval }) {
           <Icon className="size-5" aria-hidden />
         </span>
         <span className="min-w-0 flex-1">
-          <Eyebrow className={outcome ? undefined : risky ? "text-danger" : "text-warn"}>{outcome ? "Owner approval" : risky ? "Check carefully" : "Needs your Face ID"}</Eyebrow>
+          <span className={cn("block text-[13px] font-medium", outcome ? "text-muted" : risky ? "text-danger" : "text-warn")}>
+            {outcome ? "Owner approval" : risky ? "Check carefully" : "Needs your Face ID"}
+          </span>
           <span className="block text-[15px] font-medium leading-snug">{approvalTitle(approval)}</span>
         </span>
         {amount && <AmountDisplay value={toNumber(amount.amount, amount.token).toLocaleString("en-US", { minimumFractionDigits: 2 })} unit={amount.token.symbol} size="md" className="shrink-0" />}
@@ -59,12 +61,12 @@ export function ApprovalWidget({ approval: initial }: { approval: Approval }) {
               <ShieldX className="size-5" aria-hidden />
               {decide.isPending ? "Rejecting…" : "Reject"}
             </Button>
-            <ButtonLink href={`/approve/${approval.id}`} variant="ghost" block>
+            <ButtonLink href={`/approve/${approval.id}?from=/ask`} variant="ghost" block>
               Review the risk
             </ButtonLink>
           </div>
         ) : (
-          <ButtonLink href={`/approve/${approval.id}`} variant="primary" block>
+          <ButtonLink href={`/approve/${approval.id}?from=/ask`} variant="primary" block>
             <ScanFace className="size-5" aria-hidden />
             Review &amp; approve
           </ButtonLink>

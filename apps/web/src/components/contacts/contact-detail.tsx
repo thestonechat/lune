@@ -73,7 +73,8 @@ function ContactView({ contact }: { contact: Contact }) {
 
         <ContactPayments contactId={contact.id} />
 
-        <ButtonLink href={`/ask?draft=${encodeURIComponent(`Send ${contact.name} `)}`} variant="accent" size="lg" block>
+        {/* Clear of the raised Ask Lune tab once scrolled to the end. */}
+        <ButtonLink href={`/ask?draft=${encodeURIComponent(`Send ${contact.name} `)}`} variant="accent" size="lg" block className="mb-8">
           <LuneMark className="size-6" />
           Ask Lune to pay {contact.name}
         </ButtonLink>

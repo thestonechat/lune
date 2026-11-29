@@ -3,7 +3,7 @@
 import { SwapForm, SwapSuccess, TokenPickerList, useSwapDraft, useSwapSession, type SwapPair, type SwapProposal, type SwapSide } from "@lune/ui/wallet";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useCallback, useEffect, useLayoutEffect, useState } from "react";
+import { Suspense, useCallback, useLayoutEffect, useState } from "react";
 import { Screen, ScreenHeader } from "@/components/ui/screen";
 import { Sheet } from "@/components/ui/sheet";
 import { useHydrated } from "@/hooks/use-hydrated";
@@ -45,19 +45,10 @@ export function SwapScreen() {
     session.finish();
     settled();
   };
-  // The route stays alive when hidden (cache components): leaving it resets to a fresh form (and the next visit's pair).
-  const { reset } = draft;
-  useEffect(
-    () => () => {
-      setSwapped(null);
-      reset();
-    },
-    [reset],
-  );
 
   const fade = { initial: { opacity: 0, y: reduce ? 0 : 12 }, animate: { opacity: 1, y: 0 }, exit: { opacity: 0, transition: { duration: 0.15 } } };
   return (
-    <Screen tabbed={false} className="flex min-h-dvh flex-col">
+    <Screen tabbed={false} className="flex flex-col">
       {hydrated && (
         <Suspense>
           <PairFromUrl onPair={setPair} />

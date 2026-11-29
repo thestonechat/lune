@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import type { AgentEvent, AgentEventBody } from "./events";
+import { type AgentEvent, type AgentEventBody, RUN_FAILED, runFinished } from "./events";
 import { buildTimeline } from "./timeline";
 
 const RUN = "11111111-1111-4111-8111-111111111111";
@@ -112,4 +112,16 @@ test("a spoken message keeps its recording and waveform next to the transcript",
   const { items } = buildTimeline(log({ type: "user_message", text: "send Nika five dollars", voice }, { type: "user_message", text: "typed" }));
   expect(items[0]).toMatchObject({ kind: "user", text: "send Nika five dollars", voice });
   expect(items[1]).toMatchObject({ kind: "user", voice: null });
+});
+
+test("a failed run tells the chat one plain sentence; what went wrong has no way into the event", () => {
+  expect(runFinished("failed")).toEqual({ type: "run_finished", status: "failed", error: "Something went wrong on my side. Try again." });
+  expect([runFinished("completed"), runFinished("interrupted")]).toEqual([
+    { type: "run_finished", status: "completed", error: null },
+    { type: "run_finished", status: "interrupted", error: null },
+  ]);
+  const { items, activeRunId } = buildTimeline(log({ type: "user_message", text: "why did SOL move?" }, { type: "run_started" }, tool("cut-off"), runFinished("failed")));
+  expect(items.at(-1)).toEqual({ kind: "notice", id: "notice-4", status: "failed", text: RUN_FAILED });
+  expect(items[1]).toMatchObject({ kind: "tool", status: "failed", stopped: false });
+  expect(activeRunId).toBeNull();
 });

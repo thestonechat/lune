@@ -2,7 +2,7 @@
  * Accounts, onboarding and bearer sessions. Authenticated requests send `Authorization: Bearer <token>`.
  *
  *   POST   /api/onboarding/passkey-options  { displayName } → PasskeyOptionsResponse   (public; passkey only)
- *   POST   /api/onboarding                  OnboardingRequest → OnboardingResponse
+ *   POST   /api/onboarding                  OnboardingRequest → OnboardingResponse     (public; `rate_limited` = too many new wallets from here, or for today)
  *   POST   /api/auth/device/challenge       DeviceChallengeRequest → DeviceChallenge
  *   POST   /api/auth/device                 DeviceLoginRequest → SessionToken (extension)
  *   POST   /api/auth/passkey/options        → { options: PasskeyRequestOptions }
@@ -17,7 +17,7 @@
  */
 import { z } from "zod";
 import { approvalSchema } from "./approvals";
-import { baseUnitsSchema, idSchema, solanaAddressSchema, timestampSchema, tokenSchema } from "./common";
+import { idSchema, lineSchema, positiveBaseUnitsSchema, solanaAddressSchema, timestampSchema, tokenSchema } from "./common";
 import { passkeyAssertionSchema, passkeyCreationOptionsSchema, passkeyRegistrationSchema } from "./signing";
 import { walletSchema, walletSignerSchema } from "./wallet";
 
@@ -44,7 +44,7 @@ export type Session = z.infer<typeof sessionSchema>;
 export const sessionTokenSchema = z.object({ token: z.string().min(32), session: sessionSchema });
 export type SessionToken = z.infer<typeof sessionTokenSchema>;
 
-export const createSessionRequestSchema = z.object({ kind: z.literal("siri"), label: z.string().max(64).optional() });
+export const createSessionRequestSchema = z.object({ kind: z.literal("siri"), label: lineSchema.max(64).optional() });
 export type CreateSessionRequest = z.infer<typeof createSessionRequestSchema>;
 
 export const userSchema = z.object({ id: idSchema, displayName: z.string(), locale: z.enum(["en", "ka"]) });
@@ -52,6 +52,27 @@ export type User = z.infer<typeof userSchema>;
 
 export const meSchema = z.object({ user: userSchema, wallet: walletSchema, signers: z.array(walletSignerSchema) });
 export type Me = z.infer<typeof meSchema>;
+
+// ── Device-key proof (extension): signing in, onboarding, asking to join ─────
+
+export const deviceChallengeRequestSchema = z.object({ publicKey: solanaAddressSchema });
+export type DeviceChallengeRequest = z.infer<typeof deviceChallengeRequestSchema>;
+
+/**
+ * Sign the UTF-8 bytes of `challenge` with the device key. The fixed prefix keeps a login signature from ever
+ * being valid for a transaction; the vault must refuse to sign a login challenge without it.
+ */
+export const deviceChallengeSchema = z.object({ challenge: z.string().startsWith("lune:login:"), expiresAt: timestampSchema });
+export type DeviceChallenge = z.infer<typeof deviceChallengeSchema>;
+
+/** Proof that the sender holds a device key: a fresh challenge from `/api/auth/device/challenge`, signed. Good for one use. */
+export const deviceLoginRequestSchema = z.object({
+  publicKey: solanaAddressSchema,
+  challenge: deviceChallengeSchema.shape.challenge,
+  /** 64-byte ed25519 signature, base64. */
+  signature: z.base64(),
+});
+export type DeviceLoginRequest = z.infer<typeof deviceLoginRequestSchema>;
 
 // ── Onboarding: first owner key → smart account ─────────────────────────────
 
@@ -63,16 +84,20 @@ export const UNNAMED_OWNER = "You";
 
 export const onboardingRequestSchema = z.object({
   /** The owner's name; `UNNAMED_OWNER` when they gave none. */
-  displayName: z.string().trim().min(1).max(64),
-  /** The first owner key: the extension's device key, or a passkey created with the options endpoint. */
+  displayName: lineSchema.trim().min(1).max(64),
+  /**
+   * The first owner key, shown to be held by whoever asks (a wallet costs the bank an account and a grant):
+   * the extension's device key with its signature over a fresh `/api/auth/device/challenge`, exactly as for signing
+   * in, or a passkey created with the options endpoint.
+   */
   owner: z.discriminatedUnion("type", [
-    z.object({ type: z.literal("device"), publicKey: solanaAddressSchema }),
+    deviceLoginRequestSchema.extend({ type: z.literal("device") }),
     z.object({ type: z.literal("passkey"), registration: passkeyRegistrationSchema }),
   ]),
   /** Device label: "Arc extension", "iPhone". */
-  label: z.string().max(64),
+  label: lineSchema.max(64),
   /** The AI's first allowance per day, in base units of the wallet's main token. Omitted = 50 tokens. */
-  periodLimit: baseUnitsSchema.optional(),
+  periodLimit: positiveBaseUnitsSchema.optional(),
 });
 export type OnboardingRequest = z.infer<typeof onboardingRequestSchema>;
 
@@ -92,26 +117,6 @@ export const onboardingResponseSchema = z.object({
   approval: approvalSchema,
 });
 export type OnboardingResponse = z.infer<typeof onboardingResponseSchema>;
-
-// ── Device-key login (extension) ────────────────────────────────────────────
-
-export const deviceChallengeRequestSchema = z.object({ publicKey: solanaAddressSchema });
-export type DeviceChallengeRequest = z.infer<typeof deviceChallengeRequestSchema>;
-
-/**
- * Sign the UTF-8 bytes of `challenge` with the device key. The fixed prefix keeps a login signature from ever
- * being valid for a transaction; the vault must refuse to sign a login challenge without it.
- */
-export const deviceChallengeSchema = z.object({ challenge: z.string().startsWith("lune:login:"), expiresAt: timestampSchema });
-export type DeviceChallenge = z.infer<typeof deviceChallengeSchema>;
-
-export const deviceLoginRequestSchema = z.object({
-  publicKey: solanaAddressSchema,
-  challenge: deviceChallengeSchema.shape.challenge,
-  /** 64-byte ed25519 signature, base64. */
-  signature: z.base64(),
-});
-export type DeviceLoginRequest = z.infer<typeof deviceLoginRequestSchema>;
 
 // ── Passkey login (phone) ───────────────────────────────────────────────────
 

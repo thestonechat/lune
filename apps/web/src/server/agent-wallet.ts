@@ -21,11 +21,13 @@ const HISTORY_MAX = 30;
 export function walletFor(conversationId: string): WalletProvider {
   /**
    * The run now driving the conversation: an approval it asks for follows the owner's decision in its chat.
-   * A tool call id is only unique within its run, so the idempotency key of anything that moves money carries both.
+   * The idempotency key of anything that moves money is the tool call in its conversation, never the run: a call
+   * whose result was not stored is made again by the NEXT run, and must still be the same call. Tool call ids are
+   * the runtime's own (`call_<uuid>`), one per call.
    */
   const acting = async (toolCallId: string) => {
     const [run] = await db.select({ id: agentRuns.id }).from(agentRuns).where(eq(agentRuns.conversationId, conversationId)).orderBy(desc(agentRuns.createdAt)).limit(1);
-    return { origin: { agentRunId: run?.id ?? null }, idempotencyKey: `${run?.id ?? conversationId}:${toolCallId}` };
+    return { origin: { agentRunId: run?.id ?? null }, idempotencyKey: `${conversationId}:${toolCallId}` };
   };
 
   return {

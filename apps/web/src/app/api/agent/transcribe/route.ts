@@ -1,6 +1,7 @@
 import { MAX_AUDIO_BYTES, transcribeVoice, VoiceError } from "@lune/agent";
 import { z } from "zod";
 import { ApiFailure, route } from "@/server/http";
+import { rateLimit } from "@/server/rate-limit";
 import { authenticate } from "../_lib";
 
 export const maxDuration = 60;
@@ -13,6 +14,8 @@ const MAX_BODY_BYTES = MAX_AUDIO_BYTES + 64 * 1024;
  */
 export const POST = route(async (request) => {
   const userId = await authenticate(request);
+  // Each recording is a speech-to-text call and a stored file.
+  await rateLimit(`agent:transcribe:${userId}`, 20, 60, "That's a lot of voice messages. Give Lune a moment and try again.");
   // Refused before the body is read into memory.
   if (Number(request.headers.get("content-length") ?? 0) > MAX_BODY_BYTES) throw new ApiFailure("invalid_request", "That recording is too long. Keep a voice message under two minutes.");
   const form = await request.formData().catch(() => {

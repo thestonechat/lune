@@ -28,7 +28,7 @@ export function SaveCard({ request, host, onClose }: SaveCardProps) {
   const { address, page } = request;
   // Opened from a chip whose check already answered: start from it (the reference must stay stable for the flow).
   const [initialStep] = useState<SaveStep | undefined>(() => request.initialStep ?? (request.check && { name: 'review', check: request.check }));
-  const { step, save, verify, retry } = useSaveFlow({ address, pageUrl: page.url, initialStep });
+  const { step, save, retry, abandon } = useSaveFlow({ address, pageUrl: page.url, initialStep });
   // Asked for at once (it is ready by the time the check is), but only ever shown for a first-time address: a lookalike
   // prefilled with the name it imitates is the scam itself.
   const asked = useNameSuggestion(request.check && request.check.verdict !== 'new' ? null : (request.nameContext ?? null));
@@ -38,8 +38,16 @@ export function SaveCard({ request, host, onClose }: SaveCardProps) {
   const grace = useContactGrace();
   const name = typed ?? suggestion?.name ?? '';
   const suggested = typed === null && suggestion ? (suggestion.pending ? 'pending' : suggestion.name ? 'filled' : null) : null;
+  /** However the card closes, a save still waiting for the confirmation goes with it. */
+  const close = useCallback(
+    (reason?: CloseReason) => {
+      abandon();
+      onClose(reason);
+    },
+    [abandon, onClose],
+  );
   /** Closed from inside the card (buttons, auto-close): never an outside press. */
-  const cancel = useCallback(() => onClose(), [onClose]);
+  const cancel = useCallback(() => close(), [close]);
   const autoClose = useAutoClose(step.name === 'saved', SUCCESS_CLOSE_MS, cancel);
 
   const confirm = (event: MouseEvent<HTMLButtonElement>) => {
@@ -65,7 +73,7 @@ export function SaveCard({ request, host, onClose }: SaveCardProps) {
         );
       }
       case 'confirm':
-        return <ConfirmPanel name={step.contactName} approvalId={step.approvalId} onHint={verify} onCancel={cancel} />;
+        return <ConfirmPanel approvalId={step.approvalId} onCancel={cancel} />;
       case 'saved':
         return <SavedState name={step.contactName} />;
       case 'failed':
@@ -77,7 +85,7 @@ export function SaveCard({ request, host, onClose }: SaveCardProps) {
     <CardShell
       range={request.range}
       host={host}
-      onClose={onClose}
+      onClose={close}
       closable={step.name !== 'saving'}
       focusKey={step.name}
       fromChip={!!request.fromChip}

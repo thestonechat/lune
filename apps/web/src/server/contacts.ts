@@ -7,7 +7,7 @@ import type { SolanaAddress } from "@lune/core/types";
 import { contactAddresses, contacts, db, transactions } from "@lune/db";
 import { and, asc, eq, inArray, isNotNull, isNull } from "drizzle-orm";
 import { findLookalike } from "@/lib/lookalike";
-import { createApproval } from "./approvals";
+import { createApproval, withdrawContactSaves } from "./approvals";
 import { ApiFailure, iso } from "./http";
 import { ownerSurface, type SessionContext } from "./session";
 import { loadWallet } from "./wallet";
@@ -59,7 +59,10 @@ export async function checkAddress(userId: string, address: SolanaAddress): Prom
       .where(and(eq(transactions.userId, userId), eq(transactions.kind, "transfer"), inArray(transactions.status, ["confirmed", "finalized"]), isNotNull(transactions.counterpartyAddress))),
   ]);
   const known = [
-    ...saved.flatMap((contact) => contact.addresses.map((entry) => ({ address: entry.address, contact: { id: contact.id, name: contact.name } }))),
+    // Saved means confirmed by an owner key: an address still waiting for that (the owner may have backed out) is not known yet.
+    ...saved.flatMap((contact) =>
+      contact.addresses.filter((entry) => entry.allowlist !== "pending_add").map((entry) => ({ address: entry.address, contact: { id: contact.id, name: contact.name } })),
+    ),
     ...paid.flatMap((row) => (row.address ? [{ address: row.address, contact: null }] : [])),
   ];
   const exact = known.find((entry) => entry.address === address && entry.contact);
@@ -90,6 +93,8 @@ export async function saveContact(session: SessionContext, input: SaveContactReq
   const { userId } = session;
   const wallet = await loadWallet(userId);
   const lookalike = await checkAddress(userId, input.address);
+  // Saved again before the owner confirmed it (they backed out, or left the page): this request replaces that one.
+  await withdrawContactSaves(userId, input.address);
 
   const contactId = await db.transaction(async (tx) => {
     const [existing] = await tx
@@ -112,7 +117,7 @@ export async function saveContact(session: SessionContext, input: SaveContactReq
       state: "pending_add" as const,
       confirmedBySignerId: null,
     };
-    // A rejected or removed address is saved again in place (one row per address).
+    // A rejected, removed or never confirmed address is saved again in place (one row per address).
     if (existing) await tx.update(contactAddresses).set(saved).where(eq(contactAddresses.id, existing.id));
     else await tx.insert(contactAddresses).values({ ...saved, userId, network: wallet.network, address: input.address });
     return contact.id;

@@ -1,32 +1,14 @@
 /** Display formatting for the shared cards. Display math only: never feed these numbers back into a transaction. */
-import { type BalanceChange, type Counterparty, formatUnits, type Money } from "@lune/core/contracts";
+import { type BalanceChange, type Counterparty, formatQuantity, formatUnits, type Money, underCent } from "@lune/core/contracts";
+
+/** A token quantity as people read it: the rules live with the contracts, so the server's own sentences follow them too. */
+export { formatQuantity };
 
 /** Tiny className joiner (no tailwind-merge: keep variants non-overlapping instead). */
 export const cn = (...parts: (string | false | null | undefined)[]) => parts.filter(Boolean).join(" ");
 
 /** Base units → number. */
 export const toNumber = (amount: string, decimals: number) => Number(formatUnits(amount, decimals));
-
-/** Dollar-like tokens (tUSD, USDC…) read to the cent. */
-const isStable = (symbol: string) => /USD/i.test(symbol);
-
-/** A nonzero amount that would round to zero cents reads "<0.01" (a tiny fee is still a fee). */
-const underCent = (value: number, unit = "") => (value !== 0 && Math.abs(value) < 0.01 ? `${value < 0 ? "−" : ""}<${unit}0.01` : null);
-
-/**
- * A token quantity. Dollar-like tokens to the cent ("<0.01" below it); others to 4 decimals, and to 4 significant digits
- * below 1 so small amounts never round away: 1342.18 tUSD → "1,342.18", 0.002 tUSD → "<0.01", 0.2766 SOL → "0.2766",
- * a 0.00001234 tBTC fee → "0.00001234".
- */
-export function formatQuantity(value: number, symbol: string) {
-  const stable = isStable(symbol);
-  if (stable) return underCent(value) ?? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const abs = Math.abs(value);
-  const fixed = value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4 });
-  if (abs === 0 || abs >= 1) return fixed;
-  const significant = value.toLocaleString("en-US", { maximumSignificantDigits: 4 });
-  return /\.\d{2}/.test(significant) ? significant : fixed;
-}
 
 export const formatMoney = (money: Money) => `${formatQuantity(toNumber(money.amount, money.token.decimals), money.token.symbol)} ${money.token.symbol}`;
 
@@ -46,7 +28,11 @@ export const formatUsd = (value: number) => (Number.isFinite(value) ? (underCent
 export const formatPrice = (value: number) => (!Number.isFinite(value) ? "—" : value >= 1 ? usd.format(value) : `$${value.toPrecision(3)}`);
 export const formatCompactUsd = (value: number) => (Number.isFinite(value) ? compactUsd.format(value) : "—");
 export const formatCompact = (value: number) => compact.format(value);
-export const formatPct = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${Math.abs(value).toFixed(1)}%`;
+/** "+1.2%" / "−0.4%"; a change that rounds to nothing reads "0.0%", never "−0.0%". */
+export function formatPct(value: number) {
+  const shown = Math.round(value * 10) / 10;
+  return `${shown > 0 ? "+" : shown < 0 ? "−" : ""}${Math.abs(shown).toFixed(1)}%`;
+}
 
 export const shortAddress = (address: string, n = 4) => (address.length <= n * 2 + 1 ? address : `${address.slice(0, n)}…${address.slice(-n)}`);
 

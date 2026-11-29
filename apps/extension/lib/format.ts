@@ -1,3 +1,6 @@
+import { formatUnits } from '@lune/core/contracts';
+import { formatQuantity } from '@lune/ui/wallet';
+
 const usd = new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const relative = new Intl.RelativeTimeFormat('en', { numeric: 'auto' });
 
@@ -10,9 +13,11 @@ export function splitUsd(value: number): { whole: string; cents: string } {
   return { whole, cents };
 }
 
+/** "+1.2%" / "−0.4%"; a change that rounds to nothing reads "0.0%", never "−0.0%". */
 export function formatPct(value: number, { signed = true } = {}): string {
-  const sign = signed && value > 0 ? '+' : value < 0 ? '−' : '';
-  return `${sign}${Math.abs(value).toFixed(1)}%`;
+  const shown = Math.round(value * 10) / 10;
+  const sign = signed && shown > 0 ? '+' : shown < 0 ? '−' : '';
+  return `${sign}${Math.abs(shown).toFixed(1)}%`;
 }
 
 export function shortAddress(address: string, chars = 4): string {
@@ -37,35 +42,23 @@ export function formatCountdown(ms: number): string {
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 
-// ── Base-unit amounts (contracts send integer strings; see formatUnits in @lune/core/contracts) ──
+// ── Base-unit amounts (contracts send integer strings), formatted as in the web app and the shared cards ──
 
 interface AmountLike {
   token: { symbol: string; decimals: number };
 }
 
-/** Human amount from base units: ("1000000000", 6) → "1,000"; trims to `maxDecimals` (stablecoins 2, others 4). */
-export function formatBaseUnits(amount: string | bigint, decimals: number, maxDecimals = decimals <= 6 ? 2 : 4): string {
-  const value = BigInt(amount);
-  const abs = value < 0n ? -value : value;
-  const scale = 10n ** BigInt(decimals);
-  const whole = abs / scale;
-  const fraction = (abs % scale).toString().padStart(decimals, '0').slice(0, maxDecimals).replace(/0+$/, '');
-  return `${new Intl.NumberFormat('en-US').format(whole)}${fraction ? `.${fraction}` : ''}`;
-}
-
-/** "20 tUSD", "−40 tUSD", "+0.2123 SOL". `signed` adds + for positive deltas. */
+/**
+ * "20.00 tUSD", "−40.00 tUSD", "+0.2123 SOL", "0.00001234 tBTC" (shared `formatQuantity`: small amounts never read "0").
+ * `signed` adds + for positive deltas.
+ */
 export function formatMoney(money: AmountLike & { amount: string }, { signed = false } = {}): string {
-  const negative = money.amount.startsWith('-');
-  const sign = negative ? '−' : signed ? '+' : '';
-  return `${sign}${formatBaseUnits(negative ? money.amount.slice(1) : money.amount, money.token.decimals)} ${money.token.symbol}`;
+  const value = Number(formatUnits(money.amount, money.token.decimals));
+  const sign = value < 0 ? '−' : signed && value > 0 ? '+' : '';
+  return `${sign}${formatQuantity(Math.abs(value), money.token.symbol)} ${money.token.symbol}`;
 }
 
-/** Signed balance delta from a simulation: { token, delta: "-40000000" } → "−40 tUSD". */
+/** Signed balance delta from a simulation: { token, delta: "-40000000" } → "−40.00 tUSD". */
 export function formatDelta(change: AmountLike & { delta: string }): string {
   return formatMoney({ token: change.token, amount: change.delta }, { signed: true });
-}
-
-/** Base units → JS number for display math only (meters, charts). Never for money logic. */
-export function toNumber(amount: string, decimals: number): number {
-  return Number(amount) / 10 ** decimals;
 }

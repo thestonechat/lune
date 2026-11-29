@@ -7,8 +7,6 @@ export const starterPrompts = [
   "DCA $10 into SOL daily",
   "How am I doing?",
   "Is BONK safe?",
-  "Read this article and tell me what's happening with SOL: https://cryptodaily-news.xyz/sol-validator-exploit",
-  "Send 20 to 9XeVq4Wn7TzK2bRm8LpC5sYd3HfJ6gUa1oNi9EvMtR7x",
 ];
 
 export function Suggestions({ prompts, onPick, className }: { prompts: string[]; onPick: (text: string) => void; className?: string }) {

@@ -78,6 +78,11 @@ export interface WalletProvider {
   listContacts(userId: string): Promise<WalletContact[]>;
   /** The wallet's token for a symbol, or null if the wallet doesn't know it. */
   findToken(userId: string, symbol: string): Promise<Token | null>;
+  /**
+   * `pay` and `swap` throw an error that carries `code: "conflict"` when the action is under way and its outcome is not
+   * known yet: an earlier attempt with the same `idempotencyKey` is still being processed, or this one went out and
+   * the network has not confirmed it in time. Nothing is sent twice, and the tool tells the model not to start over.
+   */
   pay(userId: string, request: PayRequest): Promise<ActionOutcome>;
   /** What a swap would come to right now, for "how much would I get": Lune's fee is part of `sell`, and nothing is traded. Throws with a message for the user when the tokens cannot be traded. */
   quoteSwap(userId: string, order: SwapOrder): Promise<SwapQuote>;

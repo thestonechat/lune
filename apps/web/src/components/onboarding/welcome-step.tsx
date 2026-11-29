@@ -3,13 +3,17 @@
 import { ScanFace } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { AddToHomeHint } from "@/components/shell/add-to-home-hint";
 import { Button, ButtonLink } from "@/components/ui/button";
 import { LuneMark, Wordmark } from "@/components/ui/lune-mark";
 import { useMe } from "@/hooks/use-me";
+import { isApiError } from "@/lib/api/client";
 
 /** First screen: create a wallet, or "I already have Lune" (sign in, or link this device to a wallet). */
 export function WelcomeStep({ onStart, onExisting }: { onStart: () => void; onExisting: () => void }) {
-  const { data: me } = useMe();
+  const { data, error } = useMe();
+  // A session the server ended leaves the last `me` in the cache: that is not signed in.
+  const me = isApiError(error, "unauthorized") ? undefined : data;
   const router = useRouter();
 
   // Already signed in on this device (`me` only answers with a session): nothing to set up here.
@@ -20,7 +24,8 @@ export function WelcomeStep({ onStart, onExisting }: { onStart: () => void; onEx
   return (
     <>
       {/* Hero centred in the space above the actions, nudged up a little so it reads as the screen's focus. */}
-      <div className="flex flex-1 flex-col items-center justify-center pt-12 pb-[12vh] text-center">
+      <div className="relative flex flex-1 flex-col items-center justify-center pt-12 pb-[12vh] text-center">
+        <AddToHomeHint className="absolute top-2 right-0" />
         <span className="relative inline-flex size-24">
           <span aria-hidden className="absolute -inset-5 rounded-full bg-accent/20 blur-3xl" />
           <LuneMark className="relative size-24 text-accent" />

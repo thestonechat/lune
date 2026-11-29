@@ -46,6 +46,8 @@ export function AssistantTurn({ items }: { items: AnswerItem[] }) {
           case "tools":
             return <ToolSteps key={block.id} steps={block.steps} />;
           case "assistant":
+            // Said while calling tools: a progress note, not the answer.
+            if (block.interim) return <p key={block.id} className="text-[14px] leading-snug text-muted">{block.text}</p>;
             return (
               <div key={block.id} className="space-y-2.5 text-[16px] leading-relaxed text-pretty" aria-busy={block.streaming || undefined}>
                 {block.text.split(/\n{2,}/).map((para, j, all) => (

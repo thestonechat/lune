@@ -27,7 +27,7 @@ export function describeRule(params: RuleParams): string {
 export function describeApproval(payload: ApprovalPayload, base?: string | null): { title: string; detail: string | null; confirm: string } {
   switch (payload.kind) {
     case 'payment':
-      return { title: `Send ${formatMoney(payload.amount)} to ${payload.to.name ?? shortAddress(payload.to.address)}`, detail: payload.memo, confirm: 'Approve & send' };
+      return { title: `Send ${formatMoney(payload.amount)} to ${payload.to.name ?? shortAddress(payload.to.address)}`, detail: payload.memo ? `Note: ${payload.memo}` : null, confirm: 'Approve & send' };
     case 'swap': {
       const side = swapSide(payload.sell, payload.buy, base);
       if (side === 'buy') return { title: `Buy ${formatMoney(payload.buy)}`, detail: `For ${formatMoney(payload.sell)} · ${payload.route}`, confirm: 'Approve swap' };

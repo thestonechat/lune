@@ -79,6 +79,8 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
       role="dialog"
       aria-labelledby={titleId}
       tabIndex={-1}
+      // color-scheme is set here because WXT's `:host{all:initial}` drops the theme's; the confirm frame is only
+      // transparent when its scheme matches ours.
       onKeyDown={(e) => {
         // Inside the shadow root keys never reach the page (isolateEvents), so Escape is handled here too.
         if (e.key === 'Escape' && closable) {
@@ -86,7 +88,7 @@ export function CardShell({ range, host, onClose, closable, focusKey, fromChip, 
           onClose();
         }
       }}
-      className="fixed grid grid-cols-1 content-start overflow-x-hidden overflow-y-auto overscroll-contain border font-sans antialiased select-none border-line [&_input]:select-text bg-surface text-ink shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)] outline-none scrollbar-thin"
+      className="fixed grid grid-cols-1 content-start overflow-x-hidden overflow-y-auto overscroll-contain border font-sans antialiased select-none scheme-dark border-line in-data-[theme=light]:scheme-light [&_input]:select-text bg-surface text-ink shadow-[0_16px_40px_-12px_rgb(0_0_0/0.5)] outline-none scrollbar-thin"
       style={{ ...style, width: CARD_WIDTH, maxWidth: 'calc(100vw - 16px)', borderRadius: 14 }}
       initial={fromChip ? false : { opacity: 0, scale: 0.92 }}
       animate={{ opacity: 1, scale: 1, transition: spring }}

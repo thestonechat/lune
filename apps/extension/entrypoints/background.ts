@@ -19,6 +19,7 @@ const MUTATIONS: ReadonlySet<RequestType> = new Set([
   'approval.approve',
   'approval.reject',
   'contacts.save',
+  'contacts.cancelSave',
   'contacts.removeAddress',
   'allowance.update',
   'join.approve',
@@ -82,7 +83,8 @@ export default defineBackground(() => {
     if (info.menuItemId === MENU_SAVE) sendToTab(tab.id, { type: 'open-save', text });
     if (info.menuItemId === MENU_ASK) {
       browser.sidePanel.open({ tabId: tab.id }).catch(warn); // must stay synchronous inside the click (user gesture)
-      stageAskContext({ selection: text, url: tab.url ?? null, title: tab.title ?? null }).catch(warn);
+      // `tab.url` needs the tabs permission, which only dev builds have; `pageUrl` comes with the click.
+      stageAskContext({ selection: text, url: info.pageUrl ?? tab.url ?? null, title: tab.title ?? null }).catch(warn);
     }
   });
 

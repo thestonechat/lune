@@ -2,6 +2,7 @@
 
 import { RotateCw, SearchX } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { useSearchParams } from "next/navigation";
 import { useState } from "react";
 import { useApproval } from "@/hooks/use-approvals";
 import { useRouteParam } from "@/hooks/use-route-param";
@@ -13,6 +14,9 @@ import { ApprovalShell, ApprovalSkeletonBody } from "./approval-shell";
 
 export function ApprovalScreen() {
   const id = useRouteParam("id");
+  // `?from=/ask`: opened from a chat card, so "Back to Lune" returns there. In-app paths only; taken once, like the id.
+  const from = useSearchParams().get("from");
+  const [backTo] = useState(from?.startsWith("/") && !from.startsWith("//") ? from : "/");
   const { data: approval, error, refetch, isRefetching } = useApproval(id);
 
   // Only a request that was live here celebrates when it executes, not one opened after the fact.
@@ -35,7 +39,7 @@ export function ApprovalScreen() {
             approval.status === "pending" ? (
               <ApprovalReview approval={approval} />
             ) : (
-              <ApprovalOutcome approval={approval} celebrate={sawLive} />
+              <ApprovalOutcome approval={approval} celebrate={sawLive} backTo={backTo} />
             )
           ) : error instanceof ApiError && error.code === "not_found" ? (
             <OutcomeView tone="muted" icon={SearchX} title="We can't find this request" action={<ButtonLink href="/" size="lg" block>Back to Lune</ButtonLink>}>

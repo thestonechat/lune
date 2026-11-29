@@ -199,11 +199,12 @@ const fallback: Script = async function* (ctx) {
 
 const routes: [RegExp, Script][] = [
   [/https?:\/\/|read this article/i, attack],
+  // Before DCA: "What's my daily limit?" is about the limit, not a daily rule.
+  [/allowance|limit/i, allowance],
   [/\bdca\b|\bevery (day|week)\b|\bdaily\b|\bweekly\b/i, dca],
   [/\b(send|pay)\b/i, pay],
   [/\b(buy|swap)\b/i, swap],
   [/\bbonk\b/i, token],
-  [/allowance|limit/i, allowance],
   [/how am i doing|portfolio|balance|net worth/i, portfolio],
   [/\bnews\b/i, news],
   [/\b(dump|drop|fall|fell|crash|down|happen)/i, marketMove],

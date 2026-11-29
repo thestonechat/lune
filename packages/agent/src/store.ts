@@ -9,7 +9,7 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql } from "drizz
 import { z } from "zod";
 import { type AgentEvent, type AgentEventBody, agentEventBodySchema, type MessageContext, messageContextSchema, type MessageVoice, type RunEndStatus } from "./events";
 import type { Usage } from "./model";
-import type { JsonObject } from "./json";
+import { type JsonObject, storable, storableText } from "./json";
 import { type ToolCall, toolCallSchema, type TranscriptMessage } from "./transcript";
 
 /** A driver that has not checked in for 15 seconds is considered dead and its run may be taken over. */
@@ -62,9 +62,12 @@ export interface NewEvent {
  * Appends events with the next sequence numbers of the conversation. `max + 1` under the primary key makes seq
  * gapless and ordered by commit, so a reader at cursor N can never miss a row; a concurrent writer simply
  * collides on the key and retries.
+ * Text in an event comes from pages, feeds and the model: it is made storable first (`storable`), so one stray
+ * character cannot fail the write and, with it, the run. What is returned is what was stored.
  */
-export async function appendEvents(conversationId: string, events: readonly NewEvent[]): Promise<AgentEvent[]> {
-  if (events.length === 0) return [];
+export async function appendEvents(conversationId: string, given: readonly NewEvent[]): Promise<AgentEvent[]> {
+  if (given.length === 0) return [];
+  const events = given.map((event) => ({ ...event, body: storable(event.body) }));
   for (let attempt = 1; ; attempt++) {
     try {
       const rows = await db
@@ -130,9 +133,21 @@ export async function appendUserMessage(
   }
 }
 
-function toEvent(row: typeof agentEvents.$inferSelect): AgentEvent {
-  const payload = z.record(z.string(), z.unknown()).parse(row.payload);
-  return { ...agentEventBodySchema.parse({ ...payload, type: row.type }), seq: row.seq, runId: row.runId, at: toIso(row.createdAt) };
+/** Rows already reported as unreadable: a reader that polls past one says so once, not on every poll. */
+const unreadable = new Set<string>();
+
+/**
+ * A stored event as clients get it. Null for a row that cannot be read (damaged, or written by other code): it is
+ * left out and logged, so that one bad row does not take the conversation's history and its stream down with it.
+ */
+function toEvent(row: typeof agentEvents.$inferSelect): AgentEvent | null {
+  const payload = z.record(z.string(), z.unknown()).safeParse(row.payload);
+  const body = agentEventBodySchema.safeParse({ ...payload.data, type: row.type });
+  if (body.success) return { ...body.data, seq: row.seq, runId: row.runId, at: toIso(row.createdAt) };
+  const key = `${row.conversationId}:${row.seq}`;
+  if (!unreadable.has(key)) console.error(`[agent] event ${row.seq} (${row.type}) of conversation ${row.conversationId} cannot be read and is left out:\n${z.prettifyError(body.error)}`);
+  unreadable.add(key);
+  return null;
 }
 
 /** Events after a cursor, oldest first: what a stream reader asks for on every poll. */
@@ -143,7 +158,7 @@ export async function loadEvents(conversationId: string, afterSeq: number, limit
     .where(and(eq(agentEvents.conversationId, conversationId), gt(agentEvents.seq, afterSeq)))
     .orderBy(asc(agentEvents.seq))
     .limit(limit);
-  return rows.map(toEvent);
+  return rows.flatMap((row) => toEvent(row) ?? []);
 }
 
 /**
@@ -189,7 +204,7 @@ export async function loadSnapshot(conversationId: string): Promise<{ cursor: nu
     )
     .orderBy(desc(agentEvents.seq))
     .limit(SNAPSHOT_EVENTS);
-  return { cursor, events: rows.reverse().map(toEvent) };
+  return { cursor, events: rows.reverse().flatMap((row) => toEvent(row) ?? []) };
 }
 
 // ── Runs ────────────────────────────────────────────────────────────────────
@@ -299,8 +314,8 @@ export async function finishRun(run: DrivenRun, end: { status: RunEndStatus; out
     .update(agentRuns)
     .set({
       status: end.status,
-      outputText: end.outputText,
-      error: end.error,
+      outputText: end.outputText === null ? null : storableText(end.outputText),
+      error: end.error === null ? null : storableText(end.error),
       completedAt: sql`now()`,
       latencyMs: sql`(extract(epoch from now() - ${agentRuns.createdAt}) * 1000)::int`,
     })
@@ -381,8 +396,8 @@ async function appendMessage(
 ): Promise<void> {
   const rows = await db.execute(sql`
     insert into agent_messages (run_id, conversation_id, role, content, tool_name, tool_call_id)
-    select r.id, r.conversation_id, ${message.role}::message_role, ${JSON.stringify(message.content)}::jsonb,
-      ${message.toolName}::text, ${message.toolCallId}::text
+    select r.id, r.conversation_id, ${message.role}::message_role, ${JSON.stringify(storable(message.content))}::jsonb,
+      ${message.toolName === null ? null : storableText(message.toolName)}::text, ${message.toolCallId}::text
     from agent_runs r
     where r.id = ${run.id} and r.driver_id = ${run.driverId} and r.status = 'running'
     returning id`);
@@ -398,26 +413,22 @@ export function appendAssistantMessage(run: DrivenRun, content: string | null, t
   });
 }
 
-export function appendToolResult(run: DrivenRun, call: ToolCall, content: string): Promise<void> {
-  return appendMessage(run, { role: "tool", content: { content }, toolName: call.function.name, toolCallId: call.id });
-}
+/** What stands in for a tool result that could not be stored. It claims nothing about what the tool did. */
+const RESULT_NOT_SAVED = "The result of this call could not be saved. If the call was to move money or change the wallet, it may have been carried out: check the wallet's history before trying it again.";
 
 /**
- * The safe point of mid-run injection: moves every waiting user message from the event log into the transcript,
- * in one statement. Only the run's driver calls this, and only when no tool call is unanswered.
- * Returns the seqs of the delivered `user_message` events.
+ * Every tool call gets an answer in the transcript: a call left open is carried out again by the next run. So a
+ * result the database refuses is replaced by a short one that says so.
  */
-export async function deliverUserMessages(run: DrivenRun): Promise<number[]> {
-  const rows = await db.execute(sql`
-    insert into agent_messages (run_id, conversation_id, role, content, event_seq)
-    select r.id, r.conversation_id, 'user'::message_role,
-      jsonb_strip_nulls(jsonb_build_object('content', waiting.text, 'context', waiting.context, 'rule', waiting.rule)), waiting.seq
-    from agent_runs r
-    cross join lateral (${waitingMessages(run.conversationId)}) waiting
-    where r.id = ${run.id} and r.driver_id = ${run.driverId} and r.status = 'running'
-    order by waiting.seq
-    returning event_seq`);
-  return z.array(z.object({ event_seq: z.coerce.number() })).parse([...rows]).map((row) => row.event_seq);
+export async function appendToolResult(run: DrivenRun, call: ToolCall, content: string): Promise<void> {
+  const answer = (text: string) => appendMessage(run, { role: "tool", content: { content: text }, toolName: call.function.name, toolCallId: call.id });
+  try {
+    await answer(content);
+  } catch (error) {
+    if (error instanceof LeaseLostError) throw error;
+    console.error(`[agent] the result of ${call.function.name} (${call.id}) could not be stored`, error);
+    await answer(RESULT_NOT_SAVED);
+  }
 }
 
 // ── Users ───────────────────────────────────────────────────────────────────

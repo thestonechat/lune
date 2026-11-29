@@ -29,12 +29,21 @@ export async function ownChat(request: Request): Promise<string> {
   return ensureConversation(await authenticate(request));
 }
 
-/**
- * Keeps the agent working on the conversation after the response has gone out (`after` = waitUntil on Vercel).
- * A no-op when a run is already being driven; picks up a run whose driver died.
- */
+/** The agent at work on the conversation. A no-op when a run is already being driven; picks up a run whose driver died. */
+const driving = (conversationId: string): Promise<void> =>
+  driveConversation(conversationId, agentDeps(conversationId)).catch((error: unknown) => console.error("agent run failed", error));
+
+/** Keeps the agent working on the conversation after the response has gone out (`after` = waitUntil on Vercel). */
 export function keepDriving(conversationId: string): void {
-  after(() => driveConversation(conversationId, agentDeps(conversationId)).catch((error: unknown) => console.error("agent run failed", error)));
+  after(() => driving(conversationId));
+}
+
+/**
+ * The same for a response that is a stream. `after` runs a callback once the response has ended, and a stream ends
+ * when its client leaves: so the work starts now, and `after` only keeps it alive past the response.
+ */
+export function driveBesideStream(conversationId: string): void {
+  after(driving(conversationId));
 }
 
 /**

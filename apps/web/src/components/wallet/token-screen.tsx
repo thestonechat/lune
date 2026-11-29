@@ -61,7 +61,7 @@ export function TokenScreen() {
   };
 
   return (
-    <Screen tabbed={false} className="flex min-h-dvh flex-col">
+    <Screen tabbed={false} className="flex flex-col">
       <ScreenHeader title={<TokenTitle holding={holding} />} back="/" inline />
       <TokenDetail
         holding={holding}

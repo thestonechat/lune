@@ -7,6 +7,7 @@ import { AgentApiError, createAgentClient, type AgentClient, type AgentEvent, ty
 import { authHeaders, getAuth } from '@/lib/api/auth';
 import { currentBackend } from '@/lib/api/backend';
 import { APP_URL } from '@/lib/env';
+import { send } from '@/lib/messaging';
 
 /** `AgentClient` without the deprecated per-conversation calls. */
 export interface ChatClient {
@@ -65,13 +66,22 @@ async function active(): Promise<ChatClient> {
   return real;
 }
 
+/**
+ * Nothing new is said to the agent from a locked wallet. The session token outlives a lock (the background keeps the
+ * toolbar badge current with it), so the lock is checked here; it reads as an ended session ("Unlock Lune and try again").
+ */
+async function unlocked(): Promise<ChatClient> {
+  if (!(await send({ type: 'vault.status' })).unlocked) throw new AgentApiError(401, 'unauthorized', 'Lune is locked');
+  return active();
+}
+
 export const chatClient: ChatClient = {
-  send: async (request) => (await active()).send(request),
+  send: async (request) => (await unlocked()).send(request),
   interrupt: async () => (await active()).interrupt(),
   open: async () => (await active()).open(),
   async *events(after, signal) {
     yield* (await active()).events(after, signal);
   },
-  transcribe: async (recording, durationMs) => (await active()).transcribe(recording, durationMs),
+  transcribe: async (recording, durationMs) => (await unlocked()).transcribe(recording, durationMs),
   audio: async (audioId) => (await active()).audio(audioId),
 };

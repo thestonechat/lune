@@ -61,3 +61,21 @@ export const query = (request: Request, name: string) => new URL(request.url).se
 export const iso = (timestamp: string | Date) => new Date(timestamp).toISOString();
 export const isoOrNull = (timestamp: string | null) => (timestamp ? iso(timestamp) : null);
 export const fromNow = (seconds: number) => new Date(Date.now() + seconds * 1000).toISOString();
+
+/** A transaction went out and nobody knows yet whether it landed: what the one who asked is told. The schedule finds out (`settleUnconfirmed`, `settleApproved`). */
+export const notConfirmedYet = () => new ApiFailure("conflict", "The network has not confirmed this yet. It may still go through: check the activity before trying again.");
+/**
+ * Longer ago than any request that sends a transaction can still be running (their routes stop at 300 s): what was
+ * started before this and is still open was cut short.
+ */
+export const cutShortBefore = () => fromNow(-360);
+
+/** For the record of money that has already moved: it has to be written, so one failure is not the last word. */
+export async function insist<Result>(what: string, write: () => Promise<Result>): Promise<Result> {
+  try {
+    return await write();
+  } catch (error) {
+    console.error(`[money] ${what} failed after the transaction was sent. Trying once more.`, error);
+    return write();
+  }
+}

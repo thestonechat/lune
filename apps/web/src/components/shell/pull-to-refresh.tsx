@@ -10,8 +10,9 @@ const THRESHOLD = 72;
 const installed = () => matchMedia("(display-mode: standalone)").matches || (navigator as { standalone?: boolean }).standalone === true;
 
 /**
- * Pull down at the top of the page to refetch what's on screen (the active queries). It rides iOS's own rubber
- * band: listeners are passive and the page is never moved, only the indicator in the gap follows the finger.
+ * Pull down at the top of the screen to refetch what's on it (the active queries). It rides iOS's own rubber band
+ * on the screen's scroller: listeners are passive and nothing is moved, only the indicator in the gap follows the
+ * finger. Touches in a sheet never reach it (sheets are portaled outside the screen).
  */
 export function PullToRefresh() {
   const qc = useQueryClient();
@@ -19,7 +20,8 @@ export function PullToRefresh() {
 
   useEffect(() => {
     const el = ring.current;
-    if (!el || !installed()) return;
+    const scroller = el?.closest<HTMLElement>("[data-screen-scroller]");
+    if (!el || !scroller || !installed()) return;
     let start: { x: number; y: number } | null = null;
     let pull = 0;
     let busy = false;
@@ -31,8 +33,8 @@ export function PullToRefresh() {
     };
     const onStart = (e: TouchEvent) => {
       const t = e.touches[0];
-      // Not mid-refresh, at the very top, one finger, and no sheet open (it locks the body's scroll).
-      start = !busy && t && e.touches.length === 1 && window.scrollY <= 0 && document.body.style.overflow !== "hidden" ? { x: t.clientX, y: t.clientY } : null;
+      // Not mid-refresh, at the very top, one finger.
+      start = !busy && t && e.touches.length === 1 && scroller.scrollTop <= 0 ? { x: t.clientX, y: t.clientY } : null;
       pull = 0;
     };
     const onMove = (e: TouchEvent) => {
@@ -40,7 +42,7 @@ export function PullToRefresh() {
       if (!start || !t) return;
       const dx = Math.abs(t.clientX - start.x);
       pull = t.clientY - start.y;
-      if (window.scrollY > 0 || (pull < dx && dx > 10)) return onCancel(); // a scroll or a sideways swipe
+      if (scroller.scrollTop > 0 || (pull < dx && dx > 10)) return onCancel(); // a scroll or a sideways swipe
       paint(Math.max(0, pull));
     };
     const onCancel = () => {
@@ -61,9 +63,9 @@ export function PullToRefresh() {
       paint(0, true);
     };
     const listeners = { touchstart: onStart, touchmove: onMove, touchend: onEnd, touchcancel: onCancel } as const;
-    for (const [type, fn] of Object.entries(listeners)) window.addEventListener(type, fn as EventListener, { passive: true });
+    for (const [type, fn] of Object.entries(listeners)) scroller.addEventListener(type, fn as EventListener, { passive: true });
     return () => {
-      for (const [type, fn] of Object.entries(listeners)) window.removeEventListener(type, fn as EventListener);
+      for (const [type, fn] of Object.entries(listeners)) scroller.removeEventListener(type, fn as EventListener);
     };
   }, [qc]);
 

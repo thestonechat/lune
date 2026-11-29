@@ -11,7 +11,17 @@ import { listenApprovals, type ApprovalChange } from "@/lib/realtime";
 export const usePendingApprovals = () => useQuery(approvalQueries.list("pending"));
 
 /** Everything an approval can touch. */
-const touched = [queryKeys.approvals.all, queryKeys.wallet.all, queryKeys.activity.all, queryKeys.rules.all, queryKeys.allowance.all, queryKeys.contacts.all];
+const touched = [
+  queryKeys.approvals.all,
+  queryKeys.wallet.all,
+  queryKeys.activity.all,
+  queryKeys.rules.all,
+  queryKeys.allowance.all,
+  queryKeys.contacts.all,
+  // Signers (add_signer) live on `me`; a swap changes the balances its picker shows.
+  queryKeys.me.all,
+  queryKeys.swap.all,
+];
 
 /** A new request only changes the approvals; a decided one may have changed anything it touches. */
 const refresh = (qc: QueryClient) => (change: ApprovalChange) => {

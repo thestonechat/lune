@@ -1,5 +1,5 @@
 import { eventStream } from "@lune/agent";
-import { agentDeps, keepDriving, ownChat, resolved } from "../../_lib";
+import { agentDeps, driveBesideStream, ownChat, resolved } from "../../_lib";
 
 export const maxDuration = 300;
 /** Close the stream before the function is killed; the client reconnects with its cursor. */
@@ -13,7 +13,7 @@ export async function GET(request: Request): Promise<Response> {
   const chat = await resolved(request, () => ownChat(request));
   if (chat instanceof Response) return chat;
   // A client that comes back after a crash or a timeout gets its run going again.
-  keepDriving(chat.value);
+  driveBesideStream(chat.value);
   const after = Number(new URL(request.url).searchParams.get("after") ?? request.headers.get("last-event-id") ?? 0);
   const cursor = Number.isSafeInteger(after) && after > 0 ? after : 0;
   return new Response(eventStream(chat.value, cursor, { signal: request.signal, maxMs: STREAM_MS, deps: agentDeps(chat.value) }), {

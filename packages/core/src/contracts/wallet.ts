@@ -4,6 +4,7 @@ import {
   idSchema,
   moneySchema,
   networkSchema,
+  positiveBaseUnitsSchema,
   signedBaseUnitsSchema,
   solanaAddressSchema,
   solanaSignatureSchema,
@@ -104,7 +105,7 @@ export type Allowance = z.infer<typeof allowanceSchema>;
 
 /** GET /api/allowance → null until the owner has granted one. PUT body below → an `update_allowance` approval. */
 export const allowanceUpdateRequestSchema = z.object({
-  periodLimit: baseUnitsSchema,
+  periodLimit: positiveBaseUnitsSchema,
   periodSeconds: z.number().int().positive().default(86400),
 });
 export type AllowanceUpdateRequest = z.infer<typeof allowanceUpdateRequestSchema>;

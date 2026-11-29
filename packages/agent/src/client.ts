@@ -24,7 +24,7 @@ import {
   type Transcription,
   transcriptionSchema,
 } from "./api";
-import { type AgentEvent, agentEventSchema } from "./events";
+import { type AgentEvent, readEvent } from "./events";
 import type { Timeline } from "./timeline";
 
 export * from "./api";
@@ -121,6 +121,15 @@ export function createAgentClient(options: AgentClientOptions = {}): AgentClient
   };
 }
 
+function readFrame(data: string): AgentEvent | null {
+  try {
+    const payload: unknown = JSON.parse(data);
+    return readEvent(payload);
+  } catch {
+    return null;
+  }
+}
+
 /** Parses a `text/event-stream` body into events. */
 async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<AgentEvent> {
   const reader = body.getReader();
@@ -137,9 +146,9 @@ async function* readEvents(body: ReadableStream<Uint8Array>): AsyncGenerator<Age
           .filter((line) => line.startsWith("data:"))
           .map((line) => line.slice(5).trimStart())
           .join("\n");
-        if (data === "") continue;
-        const payload: unknown = JSON.parse(data);
-        yield agentEventSchema.parse(payload);
+        // A frame that is not an event this build can read is skipped; failing on it would end the stream at the same frame every time.
+        const event = data === "" ? null : readFrame(data);
+        if (event) yield event;
       }
     }
   } finally {

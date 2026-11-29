@@ -59,7 +59,7 @@ function Tabs({ pathname }: { pathname: string }) {
 export function TabBar() {
   const pathname = usePathname();
   return (
-    <nav aria-label="Main" className="fixed inset-x-0 bottom-0 z-40 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-xl">
+    <nav aria-label="Main" className="relative z-40 shrink-0 border-t border-line bg-bg/95 pb-[env(safe-area-inset-bottom)]">
       <Tabs pathname={pathname} />
     </nav>
   );

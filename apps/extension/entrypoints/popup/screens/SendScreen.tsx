@@ -79,7 +79,7 @@ export function SendScreen() {
           approval={review.approval}
           error={review.error}
           onRetry={startReview}
-          onSigned={review.finish}
+          signing={review.signing}
           onDone={home}
         />
       )}

@@ -10,6 +10,7 @@
 import type { ActionOutcome } from "@lune/agent";
 import { formatUnits, parseUnits, type Approval, type Counterparty, type Money } from "@lune/core/contracts";
 import { asSolanaAddress } from "@lune/core/types";
+import { agentRuns, db } from "@lune/db";
 import { walletFor } from "../agent-wallet";
 
 const [userId, conversationId, contactId, contactAddress, strangerAddress] = process.argv.slice(2);
@@ -164,4 +165,13 @@ const brief = await wallet.requestRule(userId, { name: "Morning brief · every d
 check(brief.payload.kind === "create_rule" && brief.status === "pending", "a daily brief is a rule like any other: it waits for the owner");
 const takeProfit = await wallet.requestRule(userId, { name: "Sell 3 of SOL above $1", params: { kind: "price_trigger", token: sol, when: "above", priceUsd: 1, side: "sell", spend: dollars("3") }, idempotencyKey: "rule-4" });
 check(takeProfit.payload.kind === "create_rule" && takeProfit.status === "pending", "so is a rule that sells once a price is reached");
+
+// A run can end before a call's result is stored; the conversation's next run then makes the very same call again.
+await db.insert(agentRuns).values({ conversationId, userId, inputText: "smoke test: a later run", model: "none", status: "completed" });
+const replayed = await pay(contact, "10", "pay-1");
+const refiled = await pay(stranger, "5", "pay-2");
+check(
+  replayed.kind === "executed" && replayed.tx.signature === sent.tx.signature && refiled.kind === "approval_required" && refiled.approval.id === first.approval.id && (await wallet.getAllowance(userId))?.remaining === dollars("30").amount,
+  "a later run that makes the same tool calls again pays nothing more and files no second approval",
+);
 process.exit(0);

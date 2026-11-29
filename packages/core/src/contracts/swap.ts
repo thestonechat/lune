@@ -15,7 +15,7 @@
  * There is therefore no slippage setting.
  */
 import { z } from "zod";
-import { baseUnitsSchema, moneySchema, solanaAddressSchema, timestampSchema } from "./common";
+import { moneySchema, positiveBaseUnitsSchema, solanaAddressSchema, timestampSchema } from "./common";
 import { holdingSchema, simulationSchema } from "./wallet";
 
 /** A tradable token as a holding: what the wallet has of it (`amount`, "0" when none) and its USD price. `token.iconUrl` is its picture. */
@@ -27,7 +27,7 @@ export const swapQuoteRequestSchema = z.object({
   inputMint: solanaAddressSchema,
   outputMint: solanaAddressSchema,
   /** How much of the input token to sell, in its base units, Lune's fee included. */
-  amount: baseUnitsSchema,
+  amount: positiveBaseUnitsSchema,
 });
 export type SwapQuoteRequest = z.infer<typeof swapQuoteRequestSchema>;
 

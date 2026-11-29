@@ -4,7 +4,7 @@ import { CircleCheck, CircleMinus, CircleX, Clock, ExternalLink, Pause } from "l
 import { useSetRuleStatus } from "@/hooks/use-rules";
 import type { Rule, RuleRun } from "@/lib/api/types";
 import { ruleSummary } from "@/lib/describe";
-import { formatRelative } from "@/lib/format";
+import { formatAmountsIn, formatRelative } from "@/lib/format";
 import { cn } from "@/components/ui/cn";
 import { Toggle } from "@/components/ui/toggle";
 
@@ -27,7 +27,7 @@ function RunRow({ run }: { run: RuleRun }) {
     <li className="flex min-h-11 items-center gap-2.5">
       <Icon className={cn("size-4 shrink-0", className)} aria-label={label} />
       <span className="min-w-0 flex-1 py-1.5">
-        <span className="block truncate text-[14px]">{run.summary}</span>
+        <span className="block truncate text-[14px]">{formatAmountsIn(run.summary)}</span>
         <span className="block text-[13px] text-muted">{formatRelative(run.at)}</span>
       </span>
       {run.explorerUrl && (

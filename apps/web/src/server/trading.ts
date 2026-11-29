@@ -212,7 +212,7 @@ export async function settleTrade(userId: string, trade: Trade, idempotencyKey: 
     const swap = toSwap(trade);
     const record = { kind: "swap", direction: "outgoing", signer: "ai_agent", tokenId: trade.sell.id, amount: trade.sold, counterpartyAddress: bankAddress(), boughtTokenId: trade.buy.id, boughtAmount: trade.bought, feeAmount: trade.fee } as const;
     const attempt = { mint: trade.sell.mint, to: bankAddress(), injectionSuspected: false };
-    const row = await sendWithAiKey(wallet, { idempotencyKey, agentRunId: origin.agentRunId }, record, attempt, (aiKey) => swapTokens(chain(), { ...swap, account: wallet.accountAddress, aiKey }));
+    const row = await sendWithAiKey(wallet, { idempotencyKey, agentRunId: origin.agentRunId }, record, attempt, (aiKey, beforeSend) => swapTokens(chain(), { ...swap, account: wallet.accountAddress, aiKey, beforeSend }));
     return toReceipt(row, trade.sell, trade.buy);
   }
 

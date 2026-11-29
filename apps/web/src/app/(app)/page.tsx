@@ -13,15 +13,15 @@ export default function HomePage() {
   return (
     <Screen>
       <PullToRefresh />
-      <header className="flex min-h-11 items-center pt-2">
+      <header className="flex min-h-11 items-center justify-between gap-3 pt-2">
         <Lockup className="text-[34px]" />
+        <AddToHomeHint />
       </header>
       <BalanceHero />
       <div className="mb-7">
         <HomeActions />
       </div>
       <HomeCards>
-        <AddToHomeHint />
         <PendingApprovals />
         <TokenList />
         <RecentActivity />

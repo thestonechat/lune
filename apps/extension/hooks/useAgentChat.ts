@@ -17,10 +17,12 @@ export interface AgentChat {
   status: ChatStatus;
   /** Sending or listening failed; cleared by the next send. */
   error: string | null;
+  /** A message is on its way: true from a send until the conversation grows or the send fails (no double sends). */
+  sending: boolean;
   /** Adds to the conversation; never blocks while Lune works. `context` goes along as page context. */
   send: (text: string, context?: SelectionContext) => void;
-  /** Transcribes a recording and sends it as a voice message. */
-  voice: VoiceTransport;
+  /** Transcribes a recording and sends it as a voice message, with `context` as page context like a typed one. */
+  voice: { transcribe: VoiceTransport['transcribe']; send: (text: string, voice: Parameters<VoiceTransport['send']>[1], context?: SelectionContext) => Promise<unknown> };
   stop: () => void;
 }
 
@@ -34,6 +36,8 @@ const reducer = (timeline: Timeline, action: Action): Timeline => (action.type =
 export function useAgentChat(active: boolean): AgentChat {
   const [timeline, dispatch] = useReducer(reducer, emptyTimeline);
   const [error, setError] = useState<string | null>(null);
+  /** How many blocks there were when the last message went out. */
+  const [sentAt, setSentAt] = useState<number | null>(null);
   const [controller] = useState(() =>
     createChatController(chatClient, {
       load: (loaded) => {
@@ -56,24 +60,28 @@ export function useAgentChat(active: boolean): AgentChat {
     };
   }, [active, controller]);
 
+  const blocks = useMemo(() => toBlocks(timeline), [timeline]);
+  const count = blocks.length;
+
   const send = useCallback(
     (text: string, context?: SelectionContext) => {
       const question = text.trim();
       if (!question) return;
       setError(null);
+      setSentAt(count);
       controller.send({ text: question, context: context && toMessageContext(context) }).catch((e: unknown) => setError(messageOf(e)));
     },
-    [controller],
+    [controller, count],
   );
 
-  const voice = useMemo<VoiceTransport>(
+  const voice = useMemo<AgentChat['voice']>(
     () => ({
       transcribe: (clip) => chatClient.transcribe(clip.blob, clip.durationMs),
-      send: (text, recording) => controller.send({ text, voice: recording }),
+      send: (text, recording, context) => controller.send({ text, voice: recording, context: context && toMessageContext(context) }),
     }),
     [controller],
   );
 
-  const blocks = useMemo(() => toBlocks(timeline), [timeline]);
-  return { blocks, timeline, status: isBusy(timeline) ? 'running' : 'idle', error, send, voice, stop: controller.stop };
+  const sending = sentAt !== null && count <= sentAt && error === null;
+  return { blocks, timeline, status: isBusy(timeline) ? 'running' : 'idle', error, sending, send, voice, stop: controller.stop };
 }

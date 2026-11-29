@@ -4,7 +4,7 @@ import { fadeUp, stagger } from '@/lib/motion';
 import { Suggestions, type Suggestion } from './Suggestions';
 
 /** Empty conversation: serif greeting + a few ways in. */
-export function ChatWelcome({ suggestions, onPick }: { suggestions: Suggestion[]; onPick: (text: string) => void }) {
+export function ChatWelcome({ suggestions, onPick, disabled }: { suggestions: Suggestion[]; onPick: (text: string) => void; disabled?: boolean }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col justify-center overflow-y-auto px-5 pt-6 pb-8 scrollbar-thin">
       <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-72 bg-[radial-gradient(90%_100%_at_50%_0%,var(--color-bg-dusk)_0%,transparent_70%)] opacity-60" />
@@ -17,7 +17,7 @@ export function ChatWelcome({ suggestions, onPick }: { suggestions: Suggestion[]
           </p>
         </motion.div>
         <motion.div variants={fadeUp}>
-          <Suggestions items={suggestions} onPick={onPick} />
+          <Suggestions items={suggestions} onPick={onPick} disabled={disabled} />
         </motion.div>
       </motion.div>
     </div>

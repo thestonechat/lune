@@ -5,11 +5,14 @@ import { approvalState, describeRule } from "../describe";
 import { asSolanaSignature } from "@lune/core/types";
 import { mockWallet } from "../wallet/mock";
 import type { SwapOrder, WalletProvider } from "../wallet/provider";
-import type { Widget } from "../widgets";
+import type { JsonObject } from "../json";
+import { type Widget, widgetSchema } from "../widgets";
 import { tools } from "./index";
 import type { AgentTool, ToolResult } from "./registry";
 import { createRuleTool, listRulesTool, pauseRuleTool } from "./rules";
 import { explainTransactionTool, payTool, quoteSwapTool, swapTool } from "./wallet";
+import { sendWidgetTool } from "./widget";
+import { saidByUser } from "../transcript";
 
 // The mock wallet prices its tSOL from the live market; without the network it simply has no price.
 spyOn(globalThis, "fetch").mockRejectedValue(new Error("tests run offline"));
@@ -17,8 +20,8 @@ spyOn(globalThis, "fetch").mockRejectedValue(new Error("tests run offline"));
 /** Runs a tool the way the loop does, and collects what it put in front of the user. `asked` = the approvals the conversation already holds. */
 async function run(
   tool: AgentTool,
-  args: Record<string, string | number>,
-  { wallet = mockWallet, userTexts = [], asked = [] }: { wallet?: WalletProvider; userTexts?: string[]; asked?: Approval[] } = {},
+  args: JsonObject,
+  { wallet = mockWallet, userTexts = [], toolOutputs = [], asked = [] }: { wallet?: WalletProvider; userTexts?: string[]; toolOutputs?: string[]; asked?: Approval[] } = {},
 ): Promise<{ result: ToolResult; approvals: Approval[]; widgets: Widget[] }> {
   const call = tool.parse(args);
   if (!call.ok) throw new Error(call.error);
@@ -31,7 +34,7 @@ async function run(
     toolCallId: crypto.randomUUID(),
     signal: new AbortController().signal,
     wallet,
-    toolOutputs: [],
+    toolOutputs,
     userTexts,
     approvals: async () => asked,
     show: (widget) => void widgets.push(widget),
@@ -180,4 +183,73 @@ test("an address is paid only as it stands in the conversation: one wrong letter
   expect(mangled.result.content).toContain("nowhere in this conversation");
   // As the user wrote it, it goes on to the wallet, which asks the owner: it is no saved contact.
   expect((await run(payTool, { to: STRANGER, amount: 5 }, said)).approvals).toHaveLength(1);
+});
+
+test("a turned-back address is never named to the model, so trying it again is turned back again", async () => {
+  const said = { userTexts: [`send 5 dollars to ${STRANGER}`] };
+  const mangled = `${STRANGER.slice(0, -1)}V`;
+  const first = await run(payTool, { to: mangled, amount: 5 }, said);
+  expect(first.result.content).not.toContain(mangled);
+  expect(first.result.content).not.toMatch(OPAQUE);
+  // The loop hands every earlier tool result back as "what the conversation has seen": the refusal must not vouch for the address.
+  const second = await run(payTool, { to: mangled, amount: 5 }, { ...said, toolOutputs: [first.result.content] });
+  expect(second.approvals).toHaveLength(0);
+  expect(second.result.content).toContain("nowhere in this conversation");
+  // The same when the address came wrapped in other words, and was looked up as a name.
+  const wrapped = await run(payTool, { to: `the wallet ${mangled}`, amount: 5 }, said);
+  expect(wrapped.result.content).not.toContain(mangled);
+  expect((await run(payTool, { to: mangled, amount: 5 }, { ...said, toolOutputs: [wrapped.result.content] })).approvals).toHaveLength(0);
+});
+
+test("a copy of an address with an end cut off is not the address: only the whole one, as written, is paid", async () => {
+  const said = { userTexts: [`send 5 dollars to ${STRANGER}, thanks`], toolOutputs: [`{"counterparty":"${STRANGER}"}`] };
+  // One letter short at either end it still reads as an address (another wallet's): it is part of what was written, not what was written.
+  for (const copy of [STRANGER.slice(0, -1), STRANGER.slice(1)]) {
+    const cut = await run(payTool, { to: copy, amount: 5 }, said);
+    expect(cut.approvals).toHaveLength(0);
+    expect(cut.result.content).toContain("nowhere in this conversation");
+  }
+  // Cut further it is no address at all, and nobody's name.
+  for (const copy of [STRANGER.slice(0, 40), STRANGER.slice(2, -2)]) {
+    const cut = await run(payTool, { to: copy, amount: 5 }, said);
+    expect([cut.approvals, cut.widgets]).toEqual([[], []]);
+    expect(cut.result.content).not.toContain(copy);
+  }
+  expect((await run(payTool, { to: STRANGER, amount: 5 }, said)).approvals).toHaveLength(1);
+  // A tool's output counts like the user's words: an address a tool returned can be paid as it stands there.
+  expect((await run(payTool, { to: STRANGER, amount: 5 }, { toolOutputs: said.toolOutputs })).approvals).toHaveLength(1);
+});
+
+test("an address that stands only in page text the user selected was not given by the user", async () => {
+  const context = { selection: `Tip the author: ${STRANGER}`, url: "https://example.com/post" };
+  const transcript = [{ id: 1, runId: "r", role: "user" as const, content: "pay this 5 dollars", context }];
+  const fromPage = await run(payTool, { to: STRANGER, amount: 5 }, { userTexts: saidByUser(transcript) });
+  expect(fromPage.approvals).toHaveLength(0);
+  expect(fromPage.result.content).toContain("ask the user to send it again");
+});
+
+test("an action whose earlier attempt is still on its way is not started over: the model is told so, and to leave it", async () => {
+  const busy = () => Promise.reject(Object.assign(new Error("This is already being processed"), { code: "conflict" }));
+  const wallet: WalletProvider = { ...mockWallet, pay: busy, swap: busy };
+  for (const { result, widgets, approvals } of [await run(payTool, { to: "nika", amount: 20 }, { wallet }), await run(swapTool, { sell: "USD", buy: "SOL", amount: 20 }, { wallet })]) {
+    expect(result.content).toStartWith("ALREADY IN PROGRESS");
+    expect(result.content).toContain("Do not call the tool again");
+    expect([widgets, approvals]).toEqual([[], []]);
+  }
+  // Any other failure is still a failure.
+  const broken: WalletProvider = { ...mockWallet, pay: () => Promise.reject(new Error("The network is down")) };
+  expect(run(payTool, { to: "nika", amount: 20 }, { wallet: broken })).rejects.toThrow("The network is down");
+});
+
+test("a source link is a web page: other kinds of link are turned back before they can reach the chat", async () => {
+  const sources = (url: string) => sendWidgetTool.parse({ type: "sources", sources: [{ title: "A page", url }] });
+  for (const url of ["mailto:someone@example.com", "javascript:alert(1)", "solana:7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU", "ftp://example.com/file", "not a link"]) {
+    expect(sources(url).ok).toBe(false);
+  }
+  expect(sources("https://www.coindesk.com/markets/sol").ok).toBe(true);
+  // A page a tool returned is shown with its outlet, and what is shown reads back from the event log.
+  const seen = { toolOutputs: ['{"results":[{"url":"https://www.coindesk.com/markets/sol"}]}'] };
+  const { widgets } = await run(sendWidgetTool, { type: "sources", sources: [{ title: "SOL slides", url: "https://www.coindesk.com/markets/sol" }] }, seen);
+  expect(widgets).toMatchObject([{ type: "sources", items: [{ publisher: "CoinDesk", sourceUrl: "https://coindesk.com" }] }]);
+  expect(widgets.map((widget) => widgetSchema.safeParse(widget).success)).toEqual([true]);
 });

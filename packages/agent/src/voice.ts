@@ -9,6 +9,13 @@ import { saveAudio } from "./store";
 const TRANSCRIPTIONS_URL = "https://openrouter.ai/api/v1/audio/transcriptions";
 /** Not in OpenRouter's model catalog, but served by this endpoint (checked with webm/opus, mp4/aac and ogg/opus). */
 const MODEL = "openai/whisper-1";
+/**
+ * Whisper's `prompt`: read as what was said just before, so these words are spelled the same way in the transcript
+ * (without it "SOL" comes back as "Seoul" or "soul"). Names only, never a command: a recording with no speech can
+ * come back as an echo of this, and the transcript is sent as the user's message. Not ending on a word people start
+ * with: ending on "DCA" dropped it from "DCA $5 into SOL".
+ */
+const VOCABULARY = "Lune is a Solana wallet with DCA. Its tokens are SOL, USDC, tUSD, BTC, ETH, JUP and BONK.";
 const TIMEOUT_MS = 45_000;
 const ATTEMPTS = 2;
 /** Whisper tells the format by the file name. */
@@ -28,6 +35,7 @@ async function whisper(file: File): Promise<z.infer<typeof responseSchema>> {
     const form = new FormData();
     form.append("model", MODEL);
     form.append("file", file);
+    form.append("prompt", VOCABULARY);
     const response = await fetch(TRANSCRIPTIONS_URL, {
       method: "POST",
       headers: { Authorization: `Bearer ${apiKey}`, "X-Title": "Lune" },

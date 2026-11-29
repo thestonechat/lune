@@ -52,7 +52,7 @@ import type {
   WalletOverview,
 } from "../src/contracts";
 import { formatJoinCode, formatUnits, ownerConfirmationMessage, parseUnits, TIMEZONE_HEADER, UNNAMED_OWNER } from "../src/contracts";
-import { chainContext, DEVNET_TREASURY, getBalance, sendTokens } from "../src/solana";
+import { chainContext, DEVNET_TREASURY, getBalance, sendTokens, slotMs, toSlots } from "../src/solana";
 import { asSolanaAddress } from "../src/types";
 
 const origin = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000");
@@ -203,10 +203,21 @@ async function requestSwap(token: string, inputMint: string, outputMint: string,
 }
 
 step("1. Extension onboarding (device key)");
+await sql`delete from rate_limits where key like 'onboarding:%'`; // every run asks from the same address
 await refuses(401, "no session", "GET", "/api/me");
 await refuses(400, "malformed onboarding body", "POST", "/api/onboarding", { body: { displayName: "" } });
 const device = newDevice();
-const onboarded = await ok<OnboardingResponse>("POST", "/api/onboarding", { timezone: "Europe/Berlin", body: { displayName: "Smoke Test", owner: { type: "device", publicKey: device.publicKey }, label: "Arc extension" } });
+// A wallet costs the bank an account and a grant: it is opened only for a key shown to be held, and for plain text.
+await refuses(400, "a wallet for a key with no proof that it is held", "POST", "/api/onboarding", { body: { displayName: "Smoke Test", owner: { type: "device", publicKey: device.publicKey }, label: "Arc extension" } });
+await refuses(401, "a wallet for a key, with a proof signed by another", "POST", "/api/onboarding", {
+  body: { displayName: "Smoke Test", owner: { type: "device", ...(await deviceProof(newDevice())), publicKey: device.publicKey }, label: "Arc extension" },
+});
+await refuses(400, "a name that is not plain text", "POST", "/api/onboarding", { body: { displayName: "Smoke\u0000Test", owner: { type: "device", ...(await deviceProof(device)) }, label: "Arc extension" } });
+await refuses(400, "a first allowance of nothing", "POST", "/api/onboarding", { body: { displayName: "Smoke Test", owner: { type: "device", ...(await deviceProof(device)) }, label: "Arc extension", periodLimit: "0" } });
+const onboarded = await ok<OnboardingResponse>("POST", "/api/onboarding", {
+  timezone: "Europe/Berlin",
+  body: { displayName: "Smoke Test", owner: { type: "device", ...(await deviceProof(device)) }, label: "Arc extension" },
+});
 const extension = onboarded.session.token;
 const clock = async () => (await sql`select timezone from users where id = ${onboarded.me.user.id}`)[0]?.timezone;
 check((await clock()) === "Europe/Berlin", "the user's clock is the device's (Europe/Berlin), not the default");
@@ -214,7 +225,11 @@ check(onboarded.session.session.kind === "extension", "session of kind extension
 check(onboarded.me.wallet.status === "active" && onboarded.me.signers.length === 2, `wallet ${onboarded.me.wallet.vaultAddress} with owner + AI key`);
 check(onboarded.approval.payload.kind === "update_allowance" && onboarded.approval.status === "pending", "default allowance approval is pending");
 check((await ok<Allowance | null>("GET", "/api/allowance", { token: extension })) === null, "no allowance before the owner signs");
-await refuses(409, "second wallet for the same key", "POST", "/api/onboarding", { body: { displayName: "Again", owner: { type: "device", publicKey: device.publicKey }, label: "x" } });
+await refuses(409, "second wallet for the same key", "POST", "/api/onboarding", { body: { displayName: "Again", owner: { type: "device", ...(await deviceProof(device)) }, label: "x" } });
+// The day's wallets are counted. With all of them given out the next key is turned away before the bank pays for anything.
+await sql`update rate_limits set count = 1000000 where key = 'onboarding:all'`;
+await refuses(429, "a new wallet once today's are all given out", "POST", "/api/onboarding", { body: { displayName: "One Too Many", owner: { type: "device", ...(await deviceProof(newDevice())) }, label: "x" } });
+await sql`delete from rate_limits where key like 'onboarding:%'`;
 await refuses(409, "submit without prepare", "POST", `/api/approvals/${onboarded.approval.id}/submit`, {
   token: extension,
   body: { signature: { type: "device", id: onboarded.approval.id, signature: device.sign(Buffer.from("x")) } },
@@ -234,6 +249,15 @@ await refuses(409, "approving twice", "POST", `/api/approvals/${onboarded.approv
 step("3. Contacts: lookalike check, save, owner confirmation");
 const mom = Keypair.generate().publicKey.toBase58();
 check((await ok<LookalikeCheck>("POST", "/api/contacts/check", { token: extension, body: { address: mom } })).verdict === "new", "unknown address is new");
+// A save the owner backs out of confirming is not a saved address: it still reads as new, and can be saved again.
+const saveUnconfirmed = () => ok<SaveContactResponse>("POST", "/api/contacts", { token: extension, body: { name: "Mom?", address: mom, source: "extension" } });
+const leftWaiting = await saveUnconfirmed();
+const unconfirmed = await Promise.all([mom, lookalikeOf(mom)].map((address) => ok<LookalikeCheck>("POST", "/api/contacts/check", { token: extension, body: { address } })));
+check(unconfirmed.every((found) => found.verdict === "new"), "saved but not confirmed: still new, and nothing is a lookalike of it");
+const replacing = await saveUnconfirmed();
+check((await ok<Approval>("GET", `/api/approvals/${leftWaiting.approval.id}`, { token: extension })).status === "rejected" && replacing.approval.status === "pending", "saving it again replaces the request left waiting");
+check((await ok<Approval>("POST", `/api/approvals/${replacing.approval.id}/reject`, { token: extension })).status === "rejected", "the owner backs out of confirming");
+check((await ok<Contact[]>("GET", "/api/contacts", { token: extension })).length === 0, "…which leaves no contact behind");
 const saved = await ok<SaveContactResponse>("POST", "/api/contacts", { token: extension, body: { name: "Mom", address: mom, source: "extension", sourceUrl: "https://example.com/chat" } });
 check(saved.contact.addresses[0]?.allowlist === "pending_add" && saved.approval.payload.kind === "add_contact_address", "saved, waiting for confirmation");
 const wrong = newDevice();
@@ -311,7 +335,16 @@ check(
   holdings.some((holding) => holding.token.symbol === "tSOL" && holding.amount === buy.buy.amount && (holding.valueUsd ?? 0) > 40) && (await onChain(vault, tsol)) === BigInt(buy.buy.amount),
   "the wallet holds the tSOL that was quoted — on-chain — valued at the mainnet price of SOL",
 );
-check((await ok<Allowance | null>("GET", "/api/allowance", { token: extension }))?.remaining === tusd(30), "what the owner signs does not come out of the AI's allowance: 30 of 50 left");
+const spentInto = await ok<Allowance | null>("GET", "/api/allowance", { token: extension });
+check(spentInto?.remaining === tusd(30), "what the owner signs does not come out of the AI's allowance: 30 of 50 left");
+// The window is a day's worth of slots on a fixed grid, and the chain does not keep to SLOT_MS exactly: the reset time has to follow its real pace.
+const [slotNow, pace] = await Promise.all([ctx.connection.getSlot(), slotMs(ctx)]);
+const windowSlots = Number(toSlots(86_400));
+const windowEnds = Date.now() + (windowSlots - (slotNow % windowSlots)) * pace;
+check(
+  spentInto.resetsAt !== null && Math.abs(Date.parse(spentInto.resetsAt) - windowEnds) < 120_000,
+  `the allowance resets when its on-chain window ends: ${spentInto.resetsAt} (${((windowEnds - Date.now()) / 3_600_000).toFixed(1)} h from now, at ${pace.toFixed(0)} ms a slot)`,
+);
 check((await approve(extension, ruleAsked("dca").id, device)).status === "executed", "rule confirmed by the owner");
 const [rule] = await ok<Rule[]>("GET", "/api/rules", { token: extension });
 check(rule?.status === "active" && rule.params.kind === "dca" && rule.runCount === 0, `rule "${rule?.name}" is active`);
@@ -357,6 +390,28 @@ check(
     (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === takeProfit.id)?.status === "ended",
   `on-chain: tSOL left the vault for tUSD, signed by the AI key with nobody asked; the allowance is where it was and the rule has ended: ${sellRecorded?.explorerUrl}`,
 );
+// It acts once. Switched back on behind the owner's back, it finds its own transaction on record and ends again without selling.
+const afterSale = await onChain(vault, tsol);
+await sql`update automation_rules set status = 'active', next_run_at = now() where id = ${takeProfit.id}`;
+const thirdPass = await cron();
+check(
+  !thirdPass.runs.some((entry) => entry.ruleId === takeProfit.id) &&
+    (await onChain(vault, tsol)) === afterSale &&
+    (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === takeProfit.id)?.status === "ended",
+  "switched back on, the rule that has sold does not sell a second time",
+);
+// A price rule that cannot act yet (a buy over what is left of the allowance) is not over: it says so and stays on for another try.
+const [beyond] = await sql`
+  insert into automation_rules (user_id, wallet_id, name, params, status, next_run_at)
+  select user_id, wallet_id, 'Buy more than the AI may', jsonb_set(jsonb_set(params, '{side}', '"buy"'), '{spend,amount}', to_jsonb(${tusd(40)}::text)), 'active', now()
+  from automation_rules where id = ${takeProfit.id} returning id`;
+const overBudget = (await cron()).runs.find((entry) => entry.ruleId === beyond?.id);
+const stillOn = (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === beyond?.id);
+check(
+  overBudget?.status === "skipped" && overBudget.summary.includes("try again") && stillOn?.status === "active" && stillOn.nextRunAt !== null && Date.parse(stillOn.nextRunAt) > Date.now() + 60_000,
+  `a price rule that could not act stays on and says that it tries again: ${overBudget?.summary}`,
+);
+await sql`update automation_rules set status = 'ended', next_run_at = null where id = ${beyond?.id}`;
 const scheduled = (await ok<Rule[]>("GET", "/api/rules", { token: extension })).find((entry) => entry.id === rule.id);
 check(scheduled?.runCount === 1 && scheduled.nextRunAt && Date.parse(scheduled.nextRunAt) > Date.now(), "the rule is due again in an hour");
 check((await ok<Rule>("POST", `/api/rules/${rule.id}/pause`, { token: extension })).status === "paused", "rule paused");
@@ -433,6 +488,11 @@ await refuses(400, "sending more than the wallet holds", "POST", "/api/send", { 
 await refuses(400, "sending to the wallet's own address", "POST", "/api/send", { token: extension, body: { to: { address: vault }, mint: usd, amount: tusd(1) } });
 await refuses(400, "sending a token the wallet does not know", "POST", "/api/send", { token: extension, body: { to: { address: friend }, mint: stranger, amount: "1" } });
 await refuses(400, "sending to a contact that is not there", "POST", "/api/send", { token: extension, body: { to: { contactId: crypto.randomUUID() }, mint: usd, amount: tusd(1) } });
+await refuses(400, "sending nothing", "POST", "/api/send", { token: extension, body: { to: { address: friend }, mint: usd, amount: "0" } });
+await refuses(400, "sending more than a token amount can be", "POST", "/api/send", { token: extension, body: { to: { address: friend }, mint: usd, amount: (2n ** 64n).toString() } });
+await refuses(400, "sending to base58 text that is not a 32-byte address", "POST", "/api/send", { token: extension, body: { to: { address: "1".repeat(44) }, mint: usd, amount: tusd(1) } });
+await refuses(400, "a memo with a character no screen can show", "POST", "/api/send", { token: extension, body: { to: { address: friend }, mint: usd, amount: tusd(1), memo: "rent\u0000" } });
+await refuses(400, "an allowance of nothing", "PUT", "/api/allowance", { token: extension, body: { periodLimit: "0" } });
 // Any token for any other: a tenth of the tSOL for tETH, the dollar token on neither side.
 const teth = tradable.find((entry) => entry.token.symbol === "tETH")?.token.mint;
 check(teth, "tETH is on the swap list");
@@ -541,8 +601,8 @@ const created = await ok<PasskeyOptionsResponse>("POST", "/api/onboarding/passke
 check(created.token.symbol === "tUSD" && created.token.decimals === 6, "the main token is public before there is an account");
 const firstKey = newPasskey(CHROME_EXTRA, true);
 const firstOwner = { owner: { type: "passkey", registration: firstKey.register(created.options.challenge) }, label: "iPhone", periodLimit: parseUnits("30", created.token.decimals).toString() };
-// A name the database cannot store: the attempt gets past the passkey check and fails when the wallet is saved.
-await refuses(500, "onboarding that fails on the way", "POST", "/api/onboarding", { body: { ...firstOwner, displayName: "Phone\u0000First" } });
+// A name the database cannot store is turned away before the passkey is looked at: the registration is still good.
+await refuses(400, "a name that is not plain text", "POST", "/api/onboarding", { body: { ...firstOwner, displayName: "Phone\u0000First" } });
 const second = await ok<OnboardingResponse>("POST", "/api/onboarding", { body: { ...firstOwner, displayName: "Phone First" } });
 check(second.session.session.kind === "web" && second.approval.payload.kind === "update_allowance" && second.approval.payload.periodLimit === tusd(30), "the same passkey works on the retry: wallet created, chosen allowance of 30/day pending");
 check(second.approval.payload.token.mint === created.token.mint, "the allowance is in the token that was announced");

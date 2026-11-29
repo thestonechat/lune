@@ -46,8 +46,15 @@ export async function consumeChallenge(challenge: string, purpose: Purpose, exec
 const clientDataSchema = z.object({ challenge: z.string() });
 /** The challenge a WebAuthn response answers. */
 export function challengeOf(response: { clientDataJSON: string }): string {
-  const parsed = clientDataSchema.safeParse(JSON.parse(Buffer.from(response.clientDataJSON, "base64url").toString()));
-  if (!parsed.success) throw new ApiFailure("invalid_request", "Malformed passkey response");
+  const malformed = new ApiFailure("invalid_request", "Malformed passkey response");
+  let clientData: unknown;
+  try {
+    clientData = JSON.parse(Buffer.from(response.clientDataJSON, "base64url").toString());
+  } catch {
+    throw malformed;
+  }
+  const parsed = clientDataSchema.safeParse(clientData);
+  if (!parsed.success) throw malformed;
   return parsed.data.challenge;
 }
 

@@ -13,7 +13,7 @@ export default function ErrorScreen({ error, retry }: { error: unknown; retry: (
   }, [error]);
 
   return (
-    <Screen tabbed={false} className="flex min-h-dvh items-center">
+    <Screen tabbed={false} className="flex items-center">
       <EmptyState
         icon={CloudOff}
         title="Something went wrong"

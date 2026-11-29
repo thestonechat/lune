@@ -14,7 +14,7 @@ import type { OwnerProof } from '@/lib/vault/vault';
  * Review swap: the terms, then the password or Touch ID. The approval is made when Review is tapped; until it exists
  * the form's quote shows and the password slot shimmers. Before its quote runs out it is renewed in the background (the numbers
  * tick to the new one). A signature refused because the quote ran out or moved is renewed and signed again with the
- * same proof, unless what arrives changed enough to ask again.
+ * same proof, once per tap, unless what arrives changed enough to ask again; refused again, it shows why.
  */
 export function SwapReviewSheet({
   session,
@@ -99,6 +99,8 @@ function SignSwap({
   onSwapped: (proposal: SwapProposal<Approval>, approval: Approval) => void;
 }) {
   const [failed, setFailed] = useState<Approval | null>(null);
+  /** Refused as outdated again right after an automatic re-sign: stop retrying and say so. */
+  const [gaveUp, setGaveUp] = useState(false);
   const { approve } = useDecideApproval(proposal.approval.id);
   const secondsLeft = useSecondsLeft(proposal.quote.expiresAt);
   const { requote } = session;
@@ -109,7 +111,8 @@ function SignSwap({
     if (renew) requote();
   }, [renew, requote]);
 
-  const sign = (given: OwnerProof) => {
+  /** `auto`: the re-sign after an outdated refusal (one per tap). */
+  const sign = (given: OwnerProof, auto = false) => {
     session.signingStarted();
     onLastProof(given);
     approve.mutate(given, {
@@ -120,10 +123,11 @@ function SignSwap({
       },
       onError: (error) => {
         session.signingEnded();
-        if (isOutdated(error)) {
+        if (isOutdated(error) && !auto) {
           onResign(true);
           requote();
         } else {
+          if (isOutdated(error)) setGaveUp(true);
           proof.clear();
           onLastProof(null);
         }
@@ -137,11 +141,11 @@ function SignSwap({
     if (!resign || resigned.current) return;
     resigned.current = true;
     onResign(false);
-    if (!session.moved && lastProof) sign(lastProof);
+    if (!session.moved && lastProof) sign(lastProof, true);
   });
 
   const wrongPassword = approve.error instanceof MessageError && approve.error.code === 'wrong_password';
-  if (failed || (approve.error && !wrongPassword && !isOutdated(approve.error))) {
+  if (failed || gaveUp || (approve.error && !wrongPassword && !isOutdated(approve.error))) {
     return (
       <SwapFailure message={failed?.error ?? approve.error?.message ?? null}>
         <WalletButton variant="secondary" size="sm" block onClick={requote}>

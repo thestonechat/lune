@@ -3,11 +3,12 @@ import { ownerConfirmationMessage, type Approval, type OnboardingResponse, type 
 import { asSolanaAddress, type SolanaAddress } from '@lune/core/types';
 import { base64 } from '@scure/base';
 import { writeToken } from '@/lib/api/auth';
+import { currentBackend } from '@/lib/api/backend';
 import { api } from '@/lib/api/client';
 import { clearCache } from '@/lib/query-cache';
 import { MessageError } from '@/lib/messaging';
 import * as vault from '@/lib/vault/vault';
-import { settingUp } from './session';
+import { proveDeviceKey, settingUp } from './session';
 
 const utf8 = new TextEncoder();
 /** Lune's text-message prefixes (login challenges, owner confirmations) — never valid inside a transaction signature request. */
@@ -84,8 +85,10 @@ async function onboard(password: string | null, displayName: string, allowancePe
     // A session or cached data from an earlier key belongs to another wallet.
     await Promise.all([writeToken(null), clearCache()]);
   }
-  const publicKey = await requirePublicKey();
-  return api.onboard({ displayName, owner: { type: 'device', publicKey }, label: 'Browser extension', periodLimit: allowancePerDay });
+  // The server opens a wallet only for a key its holder proves to have: a fresh challenge, signed, as for signing in.
+  // (The dev mock checks nothing, and must work with no server to ask for a challenge.)
+  const proof = (await currentBackend()) === 'mock' ? { publicKey: await requirePublicKey(), challenge: 'lune:login:mock', signature: '' } : await proveDeviceKey();
+  return api.onboard({ displayName, owner: { type: 'device', ...proof }, label: 'Browser extension', periodLimit: allowancePerDay });
 }
 
 export async function setupWallet(password: string, displayName: string, allowancePerDay: string): Promise<void> {

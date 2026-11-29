@@ -65,7 +65,9 @@ const sameSelection = (a: PageSelection | null, b: PageSelection | null) =>
  * press outside `host`. `dismiss()` hides the current selection until it changes (Escape).
  *
  * Only a selection the user made counts (one read after their own pointerup/keyup, or handed back with `refresh()`):
- * a page script selecting addresses itself must not get chips, whose saved state ("✓ Nika") it could measure.
+ * a page script selecting addresses itself must not get chips (each one looks its address up in the owner's contacts).
+ * A page can still set the selection inside the user's own click, so the chips give nothing away either: one size,
+ * saved or not (SelectionChip).
  */
 export function useSelectionAnchor(host: Node | null) {
   const [selection, setSelection] = useState<PageSelection | null>(null);

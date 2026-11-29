@@ -45,6 +45,12 @@ const STALL_MS = 20_000;
 const MAX_ATTEMPTS = 2;
 const RETRY_DELAY_MS = 500;
 const TEMPERATURE = 0.4;
+/**
+ * The most one call may write, thinking included. Answers are a few sentences and tool calls are small; a turn with
+ * its thinking stays under about 3,500 tokens. Without a limit a call that goes wrong (padding, thinking in circles)
+ * runs to the provider's own ceiling: 16,000 tokens, as seen.
+ */
+const MAX_OUTPUT_TOKENS = 8_192;
 
 const chunkSchema = z.object({
   provider: z.string().optional(),
@@ -120,6 +126,7 @@ async function streamCompletion(params: CompletionParams, stall: ReturnType<type
         messages: params.messages,
         tools: params.tools,
         temperature: TEMPERATURE,
+        max_tokens: MAX_OUTPUT_TOKENS,
         stream: true,
         usage: { include: true },
       }),

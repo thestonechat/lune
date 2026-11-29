@@ -3,7 +3,7 @@
  * activity item is titled, so Home, Activity, Approve and chat all say the same thing.
  */
 import type { ActivityItem, Approval, BalanceChange, Money, Rule } from "./api/types";
-import { formatEvery, formatMoney, shortAddress } from "./format";
+import { formatAmountsIn, formatEvery, formatMoney, shortAddress } from "./format";
 
 /**
  * A swap reads from the user's side. `base` is the wallet's main token (the one the AI allowance is counted in):
@@ -93,7 +93,7 @@ export function describeActivity(item: ActivityItem, base?: string | null): Acti
         byAi,
       };
     case "rule_run":
-      return { tone: "rule", title: item.summary, subtitle: `Rule “${item.rule.name}”`, changes: [...item.changes].reverse(), byAi };
+      return { tone: "rule", title: formatAmountsIn(item.summary), subtitle: `Rule “${item.rule.name}”`, changes: [...item.changes].reverse(), byAi };
     case "blocked":
       return {
         tone: "blocked",

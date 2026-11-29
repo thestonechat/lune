@@ -23,11 +23,11 @@ const a = (s: string) => s as SolanaAddress;
 
 export const ADDR = {
   vault: a("LuNe7vKq3xW9bTz2mHc8RfYp4sJd6NgA1oE5uVi2Xk9"),
-  config: a("CfG8vKq3xW9bTz2mHc8RfYp4sJd6NgA1oE5uVi2Xk7"),
+  config: a("CfG8vKq3xW9bTz2mHc8RfYp4sJd6NgA1oE5uVi2Xk7Q"),
   nika: a("7NkaP3mVxR8tYq2LwZc5HdJ9sFb4GeU6oKi1AnTrQp9F"),
   nikaLookalike: a("7NkaQ8zLhB2rWm5XcV9tJpD3sYf6GuN4oKe7EiMrQp9F"),
   giorgi: a("GiQ4rG1xT7vNc3PqW8mZs5LdK2bYh9JfR6eUa1oVwX3n"),
-  mariam: a("Mar1aM5pQx8vWc2NtZr7LbK4sYh3JfD9gUe6oAi1VnB2"),
+  mariam: a("Mar1aM5pQx8vWc2NtZr7LbK4sYh3JfD9gUe6oAi1VnB"),
   coffee: a("CoFfE3sT8bLqW4mZx9NvR2tYc6HdJ5pK1gUa7oEi3Vs4"),
   attacker: a("9XeVq4Wn7TzK2bRm8LpC5sYd3HfJ6gUa1oNi9EvMtR7x"),
 };

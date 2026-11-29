@@ -3,25 +3,24 @@
 import { ChevronLeft } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useRef, type ReactNode } from "react";
+import { StatusBarScrim } from "@/components/shell/status-bar-scrim";
 import { cn } from "./cn";
 import { press } from "./motion";
 
 /**
- * Page column, clear of the notch and the side insets. `tabbed` leaves room for the bottom tab bar; `footer` is for a
- * screen whose content ends in its own footer that already clears the home indicator (a sticky action bar).
+ * A screen: it fills the area its layout gives it (above the tab bar, or the whole viewport) and scrolls inside
+ * itself, since the document never scrolls. The column is clear of the notch and the side insets. `tabbed` clears
+ * the Ask tab's raised button; `footer` is for a screen whose content ends in its own footer that already clears the
+ * home indicator (a sticky action bar).
  */
 export function Screen({ children, tabbed = true, footer = false, className }: { children: ReactNode; tabbed?: boolean; footer?: boolean; className?: string }) {
+  const scroller = useRef<HTMLDivElement>(null);
   return (
-    <main
-      className={cn(
-        "mx-auto w-full max-w-md px-gutter pt-safe",
-        tabbed ? "pb-[calc(max(env(safe-area-inset-bottom),12px)+96px)]" : !footer && "pb-safe",
-        className,
-      )}
-    >
-      {children}
-    </main>
+    <div ref={scroller} data-screen-scroller className="absolute inset-0 overflow-y-auto overscroll-contain [-webkit-overflow-scrolling:touch]">
+      <main className={cn("mx-auto min-h-full w-full max-w-md px-gutter pt-safe", tabbed ? "pb-10" : !footer && "pb-safe", className)}>{children}</main>
+      <StatusBarScrim scroller={scroller} />
+    </div>
   );
 }
 

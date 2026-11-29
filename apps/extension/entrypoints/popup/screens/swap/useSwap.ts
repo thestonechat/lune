@@ -4,7 +4,7 @@ import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-quer
 import { useCallback, useEffect } from 'react';
 import { api } from '@/lib/api/client';
 import { ApiRequestError } from '@/lib/api/http';
-import { approvalKeys, queries, swapKeys } from '@/lib/queries';
+import { queries, swapKeys } from '@/lib/queries';
 
 /** Fresh on every visit: balances change with every swap, also ones whose screen was left mid-signature. */
 export const useSwapTokens = () => useQuery({ ...queries.swapTokens(api), refetchOnMount: 'always' });
@@ -79,17 +79,4 @@ export function useProposeSwap(request: SwapQuoteRequest | null) {
 export function useSwapSettled() {
   const client = useQueryClient();
   return useCallback(() => void client.invalidateQueries({ queryKey: swapKeys.all }), [client]);
-}
-
-/** A review closed without signing: withdraw its approval so it doesn't wait on Home. */
-export function useWithdrawSwap() {
-  const client = useQueryClient();
-  return useCallback(
-    (approvalId: string) =>
-      void api
-        .rejectApproval(approvalId)
-        .catch(() => undefined)
-        .then(() => client.invalidateQueries({ queryKey: approvalKeys.all })),
-    [client],
-  );
 }

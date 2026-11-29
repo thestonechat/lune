@@ -4,9 +4,9 @@ import { useRef, type FormEvent } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Sheet } from '@/components/ui/Sheet';
 import { OwnerProofField } from '@/components/wallet/OwnerProofField';
-import { useDecideApproval } from '@/hooks/useApprovalDecision';
 import { useOwnerProof } from '@/hooks/useOwnerProof';
 import { MessageError } from '@/lib/messaging';
+import type { SendSigning } from './useSend';
 
 interface ReviewSheetProps {
   open: boolean;
@@ -20,12 +20,13 @@ interface ReviewSheetProps {
   /** The server refused to create it. */
   error: string | null;
   onRetry: () => void;
-  onSigned: (approval: Approval) => void;
+  /** Signing lives with the screen, so its outcome lands even if this sheet is gone. */
+  signing: SendSigning;
   onDone: () => void;
 }
 
 /** Review → password → sent. A transaction that failed on-chain stays here with Try again. */
-export function ReviewSheet({ open, onClose, recipient, token, amount, approval, error, onRetry, onSigned, onDone }: ReviewSheetProps) {
+export function ReviewSheet({ open, onClose, recipient, token, amount, approval, error, onRetry, signing, onDone }: ReviewSheetProps) {
   const failed = approval?.status === 'failed';
   return (
     <Sheet open={open} onClose={onClose} title={failed ? 'Send' : 'Review'}>
@@ -41,7 +42,7 @@ export function ReviewSheet({ open, onClose, recipient, token, amount, approval,
           onRetry={onRetry}
           compact
         >
-          {approval?.status === 'pending' && <PasswordForm key={approval.id} approval={approval} onSigned={onSigned} />}
+          {approval?.status === 'pending' && <PasswordForm key={approval.id} approval={approval} signing={signing} />}
         </SendReview>
       )}
     </Sheet>
@@ -49,12 +50,11 @@ export function ReviewSheet({ open, onClose, recipient, token, amount, approval,
 }
 
 /** The owner's password or Touch ID unlocks the device key in the background, which signs and submits. */
-function PasswordForm({ approval, onSigned }: { approval: Approval; onSigned: (approval: Approval) => void }) {
+function PasswordForm({ approval, signing }: { approval: Approval; signing: SendSigning }) {
   const proof = useOwnerProof();
   const field = useRef<HTMLInputElement>(null);
-  const { approve } = useDecideApproval(approval.id);
-  const wrong = approve.error instanceof MessageError && approve.error.code === 'wrong_password';
-  const error = wrong ? 'That password is not right.' : (approve.error?.message ?? null);
+  const wrong = signing.error instanceof MessageError && signing.error.code === 'wrong_password';
+  const error = wrong ? 'That password is not right.' : (signing.error?.message ?? null);
   const blocked = approval.simulation?.ok === false;
 
   const submit = async (e: FormEvent) => {
@@ -62,20 +62,17 @@ function PasswordForm({ approval, onSigned }: { approval: Approval; onSigned: (a
     if (blocked) return;
     const given = await proof.get();
     if (!given) return;
-    approve.mutate(given, {
-      onSuccess: onSigned,
-      onError: () => {
-        proof.clear();
-        field.current?.focus();
-      },
+    signing.sign(given, () => {
+      proof.clear();
+      field.current?.focus();
     });
   };
 
   return (
     <form onSubmit={(e) => void submit(e)} className="grid gap-3 pt-1 motion-safe:animate-wallet-rise">
-      <OwnerProofField ref={field} proof={proof} autoFocus error={error} onEdit={() => approve.isError && approve.reset()} />
-      <Button type="submit" size="lg" block loading={approve.isPending} disabled={!proof.ready || blocked}>
-        {approve.isPending ? 'Sending…' : 'Send'}
+      <OwnerProofField ref={field} proof={proof} autoFocus error={error} onEdit={() => signing.error && signing.reset()} />
+      <Button type="submit" size="lg" block loading={signing.pending} disabled={!proof.ready || blocked}>
+        {signing.pending ? 'Sending…' : 'Send'}
       </Button>
     </form>
   );

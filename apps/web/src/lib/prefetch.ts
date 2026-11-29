@@ -46,7 +46,7 @@ export function prefetchRoute(qc: QueryClient, href: string) {
 /** Every screen a tap or a redirect opens. Detail routes ([id]) are fetched by the links to them, as those appear. */
 const SCREENS = ["/", "/activity", "/ask", "/ask/allowance", "/ask/automations", "/contacts", "/contacts/new", "/settings", "/send", "/swap", "/receive", "/link", "/welcome"];
 
-/** App start: the shell of each screen. Kept for the whole visit (next.config.ts) and across launches (public/sw.js). */
+/** App start: the shell of each screen. Kept for the whole visit (next.config.ts) and across launches (app/sw.js/route.ts). */
 export const prefetchScreens = (router: { prefetch: (href: string) => void }) => SCREENS.forEach((href) => router.prefetch(href));
 
 /** App start, signed in: everything Home and the tabs show first. */

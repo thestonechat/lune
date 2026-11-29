@@ -1,9 +1,10 @@
-import type { ApprovalPayload } from '@lune/core/contracts';
+import { formatUnits, type ApprovalPayload } from '@lune/core/contracts';
+import { formatQuantity } from '@lune/ui/wallet';
 import { ShieldAlert } from 'lucide-react';
 import { motion } from 'motion/react';
 import { cadence } from '@/components/agent/describe';
 import { cn } from '@/components/ui/cn';
-import { formatBaseUnits, formatMoney } from '@/lib/format';
+import { formatMoney } from '@/lib/format';
 import { fadeUp, stagger } from '@/lib/motion';
 import { approvalAmount, approvalTitle } from './approvalMeta';
 import { useBaseMint } from '@/hooks/useAllowance';
@@ -28,7 +29,7 @@ function caption(payload: ApprovalPayload): { text: string; mono: boolean } | nu
 export function ApprovalHero({ payload, risky = false }: { payload: ApprovalPayload; risky?: boolean }) {
   const amount = approvalAmount(payload);
   const base = useBaseMint();
-  const value = amount && formatBaseUnits(amount.amount, amount.token.decimals);
+  const value = amount && formatQuantity(Number(formatUnits(amount.amount, amount.token.decimals)), amount.token.symbol);
   const under = caption(payload);
   return (
     <motion.section variants={stagger} initial="hidden" animate="show" className="flex min-w-0 flex-col items-center px-2 pt-4 pb-2 text-center">

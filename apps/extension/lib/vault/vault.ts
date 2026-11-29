@@ -7,8 +7,8 @@
  *            in this module. Both are wiped on lock(), on auto-lock, and when the record disappears.
  * Touch ID:  optional second wrap of the same key (touchId.ts); an owner proof is the password or Touch ID's PRF output.
  * Auto-lock: unlocked state carries a deadline, extended by touch(); a chrome.alarms alarm enforces it.
- * Grace:     after a confirmed contact save, more saves skip the confirmation for 5 minutes. It lives in the unlocked
- *            session, so locking (by hand or auto-lock) ends it.
+ * Grace:     after a contact save confirmed inside a page, more saves from that tab and site skip the confirmation
+ *            for 5 minutes. It lives in the unlocked session, so locking (by hand or auto-lock) ends it.
  * Ordering:  every state read/write runs through one serial queue, so a late touch() can never revive a locked session
  *            and a signature can never complete after lock().
  */
@@ -32,7 +32,11 @@ export const AUTO_LOCK_ALARM = 'lune:auto-lock';
 export const MIN_PASSWORD_LENGTH = 8;
 export const CONTACT_GRACE_MS = 5 * 60_000;
 
-const sessionSchema = z.object({ pkcs8: z.base64(), expiresAt: z.number(), contactGraceUntil: z.number().optional() });
+/** Where a contact-save grace was earned: the tab and the site (page origin) the owner confirmed a save in. */
+const graceScopeSchema = z.object({ tabId: z.number(), origin: z.string() });
+export type GraceScope = z.infer<typeof graceScopeSchema>;
+
+const sessionSchema = z.object({ pkcs8: z.base64(), expiresAt: z.number(), contactGrace: graceScopeSchema.extend({ until: z.number() }).optional() });
 type Session = z.infer<typeof sessionSchema>;
 
 export interface VaultStatus {
@@ -45,7 +49,7 @@ export interface VaultStatus {
   expiresAt: number | null;
   /** Touch ID can open the key (enrolled in Settings). */
   touchId: boolean;
-  /** Epoch ms until which contact saves go through without asking; null when there is no grace. */
+  /** Epoch ms until which contact saves from the asking tab and site go through without asking; null when it has no grace. */
   contactGraceUntil: number | null;
 }
 
@@ -212,18 +216,24 @@ export function touchIdRequest(): Promise<TouchIdRequest | null> {
   });
 }
 
-/** After the owner confirmed a contact save: more saves go through without asking until the grace (or the session) ends. */
-export function startContactGrace(): Promise<void> {
+/** When the grace ends for `scope` (epoch ms), or null: a grace is only ever good in the tab and site that earned it. */
+function graceUntil(session: Session | null, scope: GraceScope | null): number | null {
+  const grace = session?.contactGrace;
+  return grace && scope && grace.until > Date.now() && grace.tabId === scope.tabId && grace.origin === scope.origin ? grace.until : null;
+}
+
+/** After the owner confirmed a contact save in `scope`: more saves from there go through without asking until the grace (or the session) ends. */
+export function startContactGrace(scope: GraceScope): Promise<void> {
   return serial(async () => {
     const session = await readSession();
     if (!session) return;
-    await browser.storage.session.set({ [SESSION_KEY]: { ...session, contactGraceUntil: Date.now() + CONTACT_GRACE_MS } satisfies Session });
+    await browser.storage.session.set({ [SESSION_KEY]: { ...session, contactGrace: { ...scope, until: Date.now() + CONTACT_GRACE_MS } } satisfies Session });
     onChange();
   });
 }
 
-export function contactGraceActive(): Promise<boolean> {
-  return serial(async () => ((await readSession())?.contactGraceUntil ?? 0) > Date.now());
+export function contactGraceActive(scope: GraceScope | null): Promise<boolean> {
+  return serial(async () => graceUntil(await readSession(), scope) !== null);
 }
 
 export function isUnlocked(): Promise<boolean> {
@@ -255,11 +265,11 @@ export function signMessage(message: Uint8Array<ArrayBuffer>): Promise<Uint8Arra
   });
 }
 
-export function status(): Promise<VaultStatus> {
+/** `scope` = the tab and site that asks, when a web page does: it is told about its own grace only. */
+export function status(scope: GraceScope | null = null): Promise<VaultStatus> {
   return serial(async () => {
     const state = await readRecord();
     const session = state.record ? await readSession() : null;
-    const grace = session?.contactGraceUntil ?? 0;
     const touchId = await readTouchId();
     return {
       exists: state.record !== null || state.corrupt,
@@ -268,7 +278,7 @@ export function status(): Promise<VaultStatus> {
       publicKey: state.record?.publicKey ?? null,
       expiresAt: session?.expiresAt ?? null,
       touchId: !!touchId && touchId.publicKey === state.record?.publicKey,
-      contactGraceUntil: grace > Date.now() ? grace : null,
+      contactGraceUntil: graceUntil(session, scope),
     };
   });
 }

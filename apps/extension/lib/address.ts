@@ -23,9 +23,6 @@ export function findAddresses(text: string): { address: SolanaAddress; index: nu
   });
 }
 
-/** `text` with every valid Solana address in it replaced by `mark`. */
-export const maskAddresses = (text: string, mark: string) => text.replace(ADDRESS_RUN, (run) => (parseSolanaAddress(run) ? mark : run));
-
 export interface KnownAddress {
   name: string;
   address: string;

@@ -15,7 +15,7 @@
  * tokens and balances).
  */
 import { z } from "zod";
-import { baseUnitsSchema, idSchema, solanaAddressSchema } from "./common";
+import { idSchema, lineSchema, positiveBaseUnitsSchema, solanaAddressSchema } from "./common";
 
 export const sendRequestSchema = z.object({
   /** A Solana address, or a saved contact — paid at its confirmed address on the wallet's network. */
@@ -23,7 +23,7 @@ export const sendRequestSchema = z.object({
   /** Any token the wallet holds (GET /api/wallet → portfolio.holdings, or GET /api/swap/tokens). */
   mint: solanaAddressSchema,
   /** Base units of that token. */
-  amount: baseUnitsSchema,
-  memo: z.string().trim().max(120).optional(),
+  amount: positiveBaseUnitsSchema,
+  memo: lineSchema.trim().max(120).optional(),
 });
 export type SendRequest = z.infer<typeof sendRequestSchema>;

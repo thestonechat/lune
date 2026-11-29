@@ -31,8 +31,8 @@ export function useCreateJoin() {
       return { code, url, joinToken, expiresAt, credentialId: registration.id, passkey };
     },
     onSuccess: (join) => writeTab(JOIN_TAB_KEY, join),
-    // The server may have spent the challenge: the next try needs fresh options.
-    onError: () => qc.resetQueries({ queryKey: queryKeys.join.options() }),
+    // Either way the challenge is spent: the next try (or a "Start over") needs fresh options.
+    onSettled: () => qc.resetQueries({ queryKey: queryKeys.join.options() }),
   });
 }
 

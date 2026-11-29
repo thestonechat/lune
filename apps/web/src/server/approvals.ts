@@ -22,13 +22,13 @@ import {
   type RequestSource,
   type Simulation,
 } from "@lune/core/contracts";
-import { buildOwnerAction, explorerUrl, submitOwnerAction, verifyDeviceSignature, type OwnerProof, type TxOutcome } from "@lune/core/solana";
-import { asSolanaAddress, type SolanaSignature } from "@lune/core/types";
+import { buildOwnerAction, explorerUrl, findOutcome, submitOwnerAction, UnconfirmedError, verifyDeviceSignature, type LandedOutcome, type OwnerProof } from "@lune/core/solana";
+import { asSolanaAddress, type SolanaAddress, type SolanaSignature } from "@lune/core/types";
 import { allowances, approvals, db, passkeys, transactions, walletSigners } from "@lune/db";
-import { and, desc, eq, gt, inArray, isNotNull, sql, type SQL } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, isNotNull, lt, sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
-import { applyApproval, dropApproval, isConfirmation, ownerActionFor, recordTransaction, type Decision } from "./approval-effects";
-import { ApiFailure, fromNow, iso, isoOrNull } from "./http";
+import { applyApproval, dropApproval, isConfirmation, ownerActionFor, recordTransaction, settleTransaction, type Decision } from "./approval-effects";
+import { ApiFailure, cutShortBefore, fromNow, insist, iso, isoOrNull, notConfirmedYet } from "./http";
 import { broadcast } from "./realtime";
 import { ownerSurface, sha256, type SessionContext } from "./session";
 import { appUrl, chain, defaultToken, loadWallet, ownerKeyOf, toToken, type SignerRow } from "./wallet";
@@ -114,7 +114,7 @@ export type ApprovalRequest = {
   simulation?: Simulation;
   /** The chat run that asked, so its approval card can follow the decision. */
   agentRunId?: string | null;
-  /** What identifies the asking call (`<agent run>:<tool call>`): see `findApprovalRequest`. */
+  /** What identifies the asking call (`<conversation>:<tool call>`, or a rule's period): see `findApprovalRequest`. */
   requestKey?: string;
 };
 
@@ -234,9 +234,9 @@ async function finish(row: ApprovalRow, from: "pending" | "approved", status: "e
     .returning();
   if (!updated) throw new ApiFailure("conflict", "This request was already decided");
   const approval = toApproval(updated, signature);
+  // Telling whoever watches, and the chat that asked (its card updates in place): never worth failing the decision over.
   await Promise.all([
-    announce(row, status),
-    // An approval a chat asked for: its card updates in place. Never worth failing the decision over.
+    announce(row, status).catch((error: unknown) => console.warn(`Live update for approval ${row.id} failed`, error)),
     publishApprovalUpdate(approval, row.agentRunId).catch((error: unknown) => console.warn(`Chat update for approval ${row.id} failed`, error)),
   ]);
   return approval;
@@ -259,27 +259,83 @@ export async function submitApproval(userId: string, id: string, proof: OwnerSig
     .returning({ id: approvals.id });
   if (!claimed.length) throw new ApiFailure("conflict", "This request was already decided");
 
-  let outcome: TxOutcome | null = null;
+  let landed: LandedOutcome | null = null;
   try {
     if (prepared.data.challenge) {
       const request = { account: wallet.accountAddress, owner: ownerKeyOf(owner.signer), action: await ownerActionFor(wallet, payload) };
-      outcome = await submitOwnerAction(chain(), request, prepared.data.challenge, chainProof(owner, proof));
+      // On record before it goes out: whatever cuts this request short, the approval has a transaction to be settled by.
+      const outcome = await submitOwnerAction(chain(), request, prepared.data.challenge, chainProof(owner, proof), { beforeSend: (signature) => recordTransaction(payload, decision, signature) });
       if (outcome.status === "rejected") throw new ApiFailure("conflict", `The network would not accept this: ${outcome.failure.message}`);
+      landed = outcome;
     } else {
       await verifyConfirmation(id, owner, proof);
     }
   } catch (error) {
-    // Nothing was sent: the owner can try again.
-    await db.update(approvals).set({ status: "pending", decidedAt: null, decidedBySignerId: null }).where(eq(approvals.id, id));
+    // Sent, and whether it landed is not known: it stays approved, so that it cannot be signed a second time, until
+    // the chain has been asked again (`settleApproved`).
+    if (error instanceof UnconfirmedError && !error.expired) throw notConfirmedYet();
+    // Nothing was sent, or what was sent can no longer land: the owner can try again.
+    await reopen(id);
     throw error;
   }
+  return conclude(row, payload, decision, landed);
+}
 
-  const signature = outcome?.signature ?? null;
-  const failure = outcome?.status === "failed" ? outcome.failure : null;
-  if (signature) await recordTransaction(payload, decision, signature, failure);
-  if (failure) await dropApproval(payload, userId, wallet);
-  else await applyApproval(payload, decision, signature);
-  return finish(row, "approved", failure ? "failed" : "executed", failure?.message ?? null, signature);
+/** Back to waiting for the owner: nothing was sent for it, or what was sent did not land and no longer can. */
+async function reopen(id: string): Promise<void> {
+  await db.update(transactions).set({ status: "dropped", signature: null }).where(and(eq(transactions.approvalId, id), eq(transactions.status, "submitted")));
+  await db.update(approvals).set({ status: "pending", decidedAt: null, decidedBySignerId: null }).where(and(eq(approvals.id, id), eq(approvals.status, "approved")));
+}
+
+/**
+ * What became of an approved request is known — `landed` is its transaction on-chain, null for a confirmation,
+ * which sends none: our records follow, and the approval is closed. Where money has moved the record has to be
+ * written, so those steps get a second try; an approval still left open is picked up by `settleApproved`.
+ */
+async function conclude(row: ApprovalRow, payload: ApprovalPayload, decision: Decision, landed: LandedOutcome | null): Promise<Approval> {
+  const signature = landed?.signature ?? null;
+  const failure = landed?.status === "failed" ? landed.failure : null;
+  const { userId, wallet } = decision;
+  const close = () => finish(row, "approved", failure ? "failed" : "executed", failure?.message ?? null, signature);
+  if (!landed) {
+    await applyApproval(payload, decision, null);
+    return close();
+  }
+  await insist(`Recording the transaction of approval ${row.id}`, () => settleTransaction(wallet, landed));
+  await insist(`Carrying approval ${row.id} over to the records`, () => (failure ? dropApproval(payload, userId, wallet) : applyApproval(payload, decision, signature)));
+  return insist(`Closing approval ${row.id}`, close);
+}
+
+/**
+ * Approvals left `approved`: the request carrying one out was cut short, or could not learn whether its transaction
+ * landed. The chain is asked what became of that transaction and the approval is closed accordingly — or handed
+ * back to the owner, when nothing was sent or what was sent can no longer land. Called on the schedule.
+ */
+export async function settleApproved(): Promise<void> {
+  const open = await db
+    .select()
+    .from(approvals)
+    .where(and(eq(approvals.status, "approved"), lt(approvals.decidedAt, cutShortBefore())))
+    .limit(20);
+  for (const row of open) {
+    try {
+      const [sent] = await db
+        .select({ signature: transactions.signature })
+        .from(transactions)
+        .where(and(eq(transactions.approvalId, row.id), isNotNull(transactions.signature)))
+        .orderBy(desc(transactions.createdAt))
+        .limit(1);
+      const landed = sent?.signature ? await findOutcome(chain(), sent.signature) : null;
+      if (landed && row.decidedBySignerId) {
+        await conclude(row, approvalPayloadSchema.parse(row.payload), { approvalId: row.id, userId: row.userId, wallet: await loadWallet(row.userId), decidedBy: row.decidedBySignerId }, landed);
+      } else {
+        await reopen(row.id);
+      }
+      console.warn(`[money] approval ${row.id} was left approved; ${landed ? `its transaction ${landed.status}` : "nothing landed, so it waits for the owner again"}`);
+    } catch (error) {
+      console.error(`[money] approval ${row.id} could not be settled`, error);
+    }
+  }
 }
 
 /** `why`: what the owners read when it was not one of them who ended it (whoever asked took the request back). */
@@ -289,4 +345,13 @@ export async function rejectApproval(userId: string, id: string, why: string | n
   const approval = await finish(row, "pending", "rejected", why, null);
   await dropApproval(approvalPayloadSchema.parse(row.payload), userId, await loadWallet(userId));
   return approval;
+}
+
+/** A contact save asked for again replaces the one still waiting for the owner: only the latest can be confirmed. */
+export async function withdrawContactSaves(userId: string, address: SolanaAddress): Promise<void> {
+  const waiting = await db
+    .select({ id: approvals.id })
+    .from(approvals)
+    .where(and(eq(approvals.userId, userId), eq(approvals.kind, "add_contact_address"), eq(approvals.status, "pending"), gt(approvals.expiresAt, sql`now()`), sql`${approvals.payload}->>'address' = ${address}`));
+  for (const { id } of waiting) await rejectApproval(userId, id, "This address was saved again in a newer request.");
 }

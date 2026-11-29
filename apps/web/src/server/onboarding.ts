@@ -10,6 +10,7 @@ import { db, passkeys, transactions, users, wallets, walletSigners } from "@lune
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { createApproval } from "./approvals";
 import { ApiFailure } from "./http";
+import { clientOf, rateLimit } from "./rate-limit";
 import { createSession } from "./session";
 import { chain, defaultToken, readMe, toToken } from "./wallet";
 import { challengeOf, consumeChallenge, issueChallenge, passkeyByCredential, verifyAssertion, verifyRegistration, type NewPasskey } from "./webauthn";
@@ -18,6 +19,19 @@ import { challengeOf, consumeChallenge, issueChallenge, passkeyByCredential, ver
 const DEFAULT_DAILY_ALLOWANCE = "50";
 const demoGrant = () => process.env.DEMO_GRANT_TUSD ?? "200";
 const DAY_SECONDS = 86_400;
+
+/**
+ * A new wallet costs the bank an account, a token account and the demo grant, and anyone can ask for one. So the
+ * asking is limited per client address and hour, and the wallets actually opened per day, everywhere: the bank
+ * cannot be emptied through this door. Generous by default (a venue shares one address); the env settings win.
+ */
+const limitFrom = (name: string, fallback: number) => {
+  const limit = Number(process.env[name] || fallback);
+  if (!Number.isInteger(limit) || limit < 0) throw new Error(`${name} must be a whole number, 0 or more`);
+  return limit;
+};
+const walletsPerClientAnHour = () => limitFrom("ONBOARDING_HOURLY_LIMIT_PER_CLIENT", 40);
+const walletsPerDay = () => limitFrom("ONBOARDING_DAILY_LIMIT", 200);
 
 /** The wallet this key is an owner of, if any. */
 export const activeOwner = (publicKey: string) =>
@@ -28,16 +42,25 @@ export const activeOwner = (publicKey: string) =>
     .where(and(eq(walletSigners.publicKey, publicKey), eq(walletSigners.state, "active"), inArray(walletSigners.kind, ["owner_device", "owner_passkey"])))
     .limit(1);
 
-/** The key that becomes role 0 of the new account; a passkey is verified against the challenge we issued. */
+/**
+ * The key that becomes role 0 of the new account, shown to be in the hands of whoever asks: a device key by its
+ * signature over a challenge we issued, a passkey by its registration against one.
+ */
 async function firstOwner(owner: OnboardingRequest["owner"]): Promise<{ owner: OwnerKey; passkey: NewPasskey | null }> {
-  if (owner.type === "device") return { owner, passkey: null };
+  if (owner.type === "device") {
+    await verifyDeviceProof(owner);
+    return { owner: { type: "device", publicKey: owner.publicKey }, passkey: null };
+  }
   const passkey = await verifyRegistration(owner.registration, "register");
   return { owner: { type: "passkey", publicKey: passkey.publicKeyP256.toString("hex") }, passkey };
 }
 
 export async function onboard(input: OnboardingRequest, request: Request): Promise<OnboardingResponse> {
+  // Everything that can refuse does so before the chain is touched: from here on each step costs the bank.
+  await rateLimit(`onboarding:client:${clientOf(request)}`, walletsPerClientAnHour(), 3600);
   const { owner, passkey } = await firstOwner(input.owner);
   if ((await activeOwner(owner.publicKey)).length) throw new ApiFailure("conflict", "This key already has a wallet — sign in instead");
+  await rateLimit("onboarding:all", walletsPerDay(), DAY_SECONDS, "Lune has opened all the demo wallets it can for today. Try again tomorrow.");
 
   const ctx = chain();
   const token = await defaultToken();

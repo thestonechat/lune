@@ -11,6 +11,7 @@ import {
   type SaveContactResponse,
   type SuggestNameResponse,
 } from '@lune/core/contracts';
+import type { SolanaAddress } from '@lune/core/types';
 import { browser } from 'wxt/browser';
 import { z } from 'zod';
 import type { JoinProgress, JoinStarted } from '@/lib/background/join';
@@ -53,11 +54,14 @@ export const requestSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('contacts.check'), address }),
   /**
    * From a content script this only creates the approval; the owner confirms it (password / Touch ID) in
-   * unlock-frame.html. Within 5 minutes of such a confirmation (`VaultStatus.contactGraceUntil`) it is signed at once.
+   * unlock-frame.html. Within 5 minutes of such a confirmation in the same tab, on the same site
+   * (`VaultStatus.contactGraceUntil`), it is signed at once.
    */
   z.object({ type: z.literal('contacts.save'), name: z.string().trim().min(1).max(64), address, sourceUrl: z.url().nullable() }),
-  /** Status of a contact-save approval (lets the in-page card see the frame's confirmation land). */
+  /** A contact-save approval: what the confirm frame shows, and how the in-page card sees its confirmation land. */
   z.object({ type: z.literal('contacts.saveStatus'), approvalId: id }),
+  /** The card was closed before the owner confirmed: the save is taken back instead of being left waiting. */
+  z.object({ type: z.literal('contacts.cancelSave'), approvalId: id }),
   /** Page text around a selected address (never the address itself) → a name to prefill in the save card. */
   z.object({ type: z.literal('contacts.suggestName'), context: suggestNameRequestSchema }),
   z.object({ type: z.literal('contacts.removeAddress'), addressId: id }),
@@ -65,6 +69,13 @@ export const requestSchema = z.discriminatedUnion('type', [
 ]);
 export type Request = z.infer<typeof requestSchema>;
 export type RequestType = Request['type'];
+
+/** A contact save and where it stands: whose address the owner is asked to confirm, and whether they did. */
+export interface ContactSave {
+  status: ApprovalStatus;
+  contactName: string;
+  address: SolanaAddress;
+}
 
 export interface ResponseMap {
   'vault.status': VaultStatus;
@@ -85,20 +96,21 @@ export interface ResponseMap {
   'join.approve': Approval;
   'contacts.check': LookalikeCheck;
   'contacts.save': SaveContactResponse;
-  'contacts.saveStatus': { status: ApprovalStatus };
+  'contacts.saveStatus': ContactSave;
+  'contacts.cancelSave': void;
   'contacts.suggestName': SuggestNameResponse;
   'contacts.removeAddress': Approval;
   'allowance.update': Approval;
 }
 
 /** Message types a content script (running inside arbitrary web pages) may send. */
-export const CONTENT_SCRIPT_ALLOWED: ReadonlySet<RequestType> = new Set(['vault.status', 'contacts.check', 'contacts.save', 'contacts.saveStatus', 'contacts.suggestName']);
+export const CONTENT_SCRIPT_ALLOWED: ReadonlySet<RequestType> = new Set(['vault.status', 'contacts.check', 'contacts.save', 'contacts.saveStatus', 'contacts.cancelSave', 'contacts.suggestName']);
 
 /**
- * An extension page framed inside a web page (unlock-frame.html) is only as trusted as what the user types into it:
- * any site can embed it. It may unlock and confirm a contact save with the password or Touch ID — nothing else.
+ * unlock-frame.html is only as trusted as what the user types into it: any site can embed it or open it. It may show
+ * the contact save it is asked to confirm, unlock, and confirm that save with the password or Touch ID — nothing else.
  */
-export const EMBEDDED_FRAME_ALLOWED: ReadonlySet<RequestType> = new Set(['vault.status', 'vault.unlock', 'touchId.request', 'approval.approve']);
+export const EMBEDDED_FRAME_ALLOWED: ReadonlySet<RequestType> = new Set(['vault.status', 'vault.unlock', 'touchId.request', 'approval.approve', 'contacts.saveStatus']);
 
 type Envelope<T> = { ok: true; data: T } | { ok: false; error: string; code?: ErrorCode };
 export type ErrorCode = 'locked' | 'wrong_password' | 'invalid' | 'forbidden' | 'expired' | 'not_found' | 'conflict' | 'rate_limited' | 'failed';

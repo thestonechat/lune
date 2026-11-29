@@ -15,7 +15,7 @@ export const clientOf = (request: Request) =>
     .toString("base64url")
     .slice(0, 22);
 
-export async function rateLimit(key: string, limit: number, windowSeconds: number): Promise<void> {
+export async function rateLimit(key: string, limit: number, windowSeconds: number, message = "Too many attempts. Wait a few minutes and try again."): Promise<void> {
   const [row] = await db
     .insert(rateLimits)
     .values({ key, windowStart: sql`to_timestamp(floor(extract(epoch from now()) / ${windowSeconds}) * ${windowSeconds})` })
@@ -24,5 +24,5 @@ export async function rateLimit(key: string, limit: number, windowSeconds: numbe
   if (!row) throw new Error("Request was not counted");
   // A window just opened: the ones that are long over are swept out, so the table stays small.
   if (row.count === 1) await db.delete(rateLimits).where(lt(rateLimits.windowStart, sql`now() - interval '1 day'`));
-  if (row.count > limit) throw new ApiFailure("rate_limited", "Too many attempts. Wait a few minutes and try again.");
+  if (row.count > limit) throw new ApiFailure("rate_limited", message);
 }

@@ -70,10 +70,17 @@ async function write(entries: CacheEntry[]): Promise<void> {
   await onStore('readwrite', (store) => store.put(snapshot, CACHE_KEY));
 }
 
-/** Merge fresh entries over what is stored (the background and every open page write here). */
+/**
+ * Merge fresh entries into what is stored. The background and every open page write here, so of two copies of a key
+ * the newer one stays: a page that sat open on old data never overwrites what was fetched after it.
+ */
 export async function mergeCache(fresh: CacheEntry[]): Promise<void> {
   const byKey = new Map((await read()).map((entry) => [hash(entry.key), entry]));
-  for (const entry of fresh) byKey.set(hash(entry.key), entry);
+  for (const entry of fresh) {
+    const key = hash(entry.key);
+    const stored = byKey.get(key);
+    if (!stored || stored.updatedAt <= entry.updatedAt) byKey.set(key, entry);
+  }
   await write([...byKey.values()]);
 }
 

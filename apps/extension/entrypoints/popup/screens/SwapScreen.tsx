@@ -4,10 +4,11 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useState } from 'react';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { Sheet } from '@/components/ui/Sheet';
+import { useWithdrawApproval } from '@/hooks/useApprovalDecision';
 import { fadeUp } from '@/lib/motion';
 import { useRouter } from '../router';
 import { SwapReviewSheet } from './swap/SwapReviewSheet';
-import { useProposeSwap, useSwapQuote, useSwapSettled, useSwapTokens, useWithdrawSwap } from './swap/useSwap';
+import { useProposeSwap, useSwapQuote, useSwapSettled, useSwapTokens } from './swap/useSwap';
 
 interface Swapped {
   approval: Approval;
@@ -21,7 +22,7 @@ export function SwapScreen({ pair }: { pair?: SwapPair }) {
   const draft = useSwapDraft(tokens.data, pair);
   const [picking, setPicking] = useState<SwapSide | null>(null);
   const [swapped, setSwapped] = useState<Swapped | null>(null);
-  const session = useSwapSession({ propose: useProposeSwap(draft.request), withdraw: useWithdrawSwap() });
+  const session = useSwapSession({ propose: useProposeSwap(draft.request), withdraw: useWithdrawApproval() });
   const quote = useSwapQuote(draft.request, session.open || !!swapped);
   const settled = useSwapSettled();
   const closePicker = useCallback(() => setPicking(null), []);

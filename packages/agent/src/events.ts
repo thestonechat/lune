@@ -95,9 +95,18 @@ export const agentEventBodySchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("approval_required"), approval: approvalSchema }),
   /** That approval was decided (approved, rejected, executed, expired): its card updates in place. */
   z.object({ type: z.literal("approval_updated"), approval: approvalSchema }),
+  /** `error` = what a chat shows under a failed run: one plain sentence (`RUN_FAILED`), never the error itself. */
   z.object({ type: z.literal("run_finished"), status: runEndStatusSchema, error: z.string().nullable() }),
 ]);
 export type AgentEventBody = z.infer<typeof agentEventBodySchema>;
+
+/** What a chat is told when a run fails. What went wrong stays on the server: in its log and on the run's record. */
+export const RUN_FAILED = "Something went wrong on my side. Try again.";
+
+/** The event that ends a run. It takes no error text, so a provider's or the database's message cannot reach a chat. */
+export function runFinished(status: RunEndStatus): AgentEventBody {
+  return { type: "run_finished", status, error: status === "failed" ? RUN_FAILED : null };
+}
 
 const envelopeSchema = z.object({
   /** Position in the conversation; use the last one you saw as the resume cursor. */
@@ -110,3 +119,8 @@ const envelopeSchema = z.object({
 export const agentEventSchema = z.intersection(envelopeSchema, agentEventBodySchema);
 export type AgentEvent = z.infer<typeof envelopeSchema> & AgentEventBody;
 export type AgentEventOf<Type extends AgentEvent["type"]> = Extract<AgentEvent, { type: Type }>;
+
+/** An event as a client received it; null when this build cannot read it. Readers skip such an event instead of failing on it. */
+export function readEvent(received: unknown): AgentEvent | null {
+  return agentEventSchema.safeParse(received).data ?? null;
+}

@@ -2,7 +2,6 @@ import { ActionRow } from '@lune/ui/wallet';
 import { useQuery } from '@tanstack/react-query';
 import { ArrowRight, History } from 'lucide-react';
 import { Button } from '@/components/ui/Button';
-import { Callout } from '@/components/ui/Callout';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { ActivityList, ActivityListSkeleton } from '@/components/wallet/ActivityList';
 import { api } from '@/lib/api/client';
@@ -28,7 +27,13 @@ export function HomeScreen() {
       <HomeHeader />
       <div className="scrollbar-thin flex-1 overflow-y-auto px-4 pb-6">
         <div className="grid grid-cols-1 gap-4">
-          {wallet.isError ? <Callout tone="danger" title="Couldn't load your balance">{wallet.error.message}</Callout> : <BalanceSection portfolio={wallet.data?.portfolio} actions={<ActionRow compact onAction={(action) => push({ name: action })} />} />}
+          <BalanceSection portfolio={wallet.data?.portfolio} actions={<ActionRow compact onAction={(action) => push({ name: action })} />} />
+          {/* A failed refresh keeps the last balance on screen (App shows "Can't reach Lune" when there is none). */}
+          {wallet.isError && (
+            <p role="status" className="-mt-2 px-1 text-[12px] text-muted">
+              Couldn't refresh. Showing your last balance.
+            </p>
+          )}
 
           <div aria-live="polite">
             <PendingBanner pending={pendingList} />

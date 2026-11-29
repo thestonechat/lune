@@ -7,6 +7,7 @@
  *
  * A run with a rule's message in it (the daily brief) only reads: it gets no acting tools (transcript.ts `toolsFor`)
  * and takes no further messages, so what the user writes meanwhile is answered by the next run, which can act.
+ * A rule's message is in turn only ever the first message of a run (`deliverThrough`): it never joins the user's run.
  *
  * So a run survives its driver: after a crash or a serverless timeout any instance takes the lease over and
  * continues from the transcript. Stop (interrupt) aborts the model stream, answers open tool calls with
@@ -14,7 +15,8 @@
  */
 import { aiConfig } from "@lune/core/ai";
 import { maybeCompact } from "./compaction";
-import type { RunEndStatus } from "./events";
+import { deliverMessages, waitingMessages } from "./delivery";
+import { type RunEndStatus, runFinished } from "./events";
 import { trackRun } from "./hub";
 import { errorMessage } from "./json";
 import { chatCompletion } from "./model";
@@ -23,7 +25,6 @@ import { EventSink } from "./sink";
 import {
   appendAssistantMessage,
   appendToolResult,
-  deliverUserMessages,
   type DrivenRun,
   findLiveRun,
   finishRun,
@@ -39,7 +40,7 @@ import {
 } from "./store";
 import { tools as allTools } from "./tools";
 import { type AgentTool, executeTool, INTERRUPTED, prepareCall, wireTools } from "./tools/registry";
-import { determineStep, ruleDriven, type ToolCall, toolsFor, toWire, type TranscriptMessage, turnsSinceUser } from "./transcript";
+import { deliverThrough, determineStep, saidByUser, standingNote, type Step, type ToolCall, toolsFor, toWire, type TranscriptMessage, turnsInRun, turnsSinceUser } from "./transcript";
 import { wallet as defaultWallet, type WalletProvider } from "./wallet";
 
 /** What a run works with. Tests and other surfaces pass their own. */
@@ -53,6 +54,15 @@ const HEARTBEAT_MS = 2_000;
 /** Model turns that may use tools per user message. After that, tool calls are refused and the model has to answer. */
 const MAX_TOOL_TURNS = 8;
 const TOOL_BUDGET_SPENT = "Not run: you have used all your tool calls for this message. Answer the user now with what you already have.";
+/**
+ * Model turns after which a run takes no more messages: they start the next run. A message that joins a run brings
+ * its own MAX_TOOL_TURNS, so without this a run could be kept going for as long as messages keep coming.
+ */
+const MAX_RUN_TURNS = 24;
+/** A call an earlier run made and never answered (that run failed) is not carried out by the run that finds it. */
+const LEFT_OPEN =
+  "Not run: an earlier run made this call, failed, and left it open. If it was a payment, a swap or a rule, it may or may not have gone through: " +
+  "check the wallet history before trying it again.";
 /** Runs one kick may drive back to back (each needs a new user message to exist). */
 const MAX_RUNS_PER_KICK = 5;
 
@@ -119,6 +129,8 @@ async function driveRun(run: DrivenRun, resumed: boolean, deps: AgentDeps): Prom
     end = await runSteps({ run, sink, stop: controller.signal, deps, prompt });
   } catch (error) {
     leaseLost ||= error instanceof LeaseLostError;
+    // What went wrong goes to the server's log and onto the run's record; the chat gets one plain sentence (`runFinished`).
+    if (!leaseLost) console.error(`agent run ${run.id} failed`, error);
     end = { status: "failed", outputText: null, error: errorMessage(error) };
   } finally {
     clearInterval(timer);
@@ -126,7 +138,7 @@ async function driveRun(run: DrivenRun, resumed: boolean, deps: AgentDeps): Prom
   }
   // Another instance owns the run now: leave without a trace.
   if (leaseLost) return null;
-  sink.emit({ type: "run_finished", status: end.status, error: end.error });
+  sink.emit(runFinished(end.status));
   // The event goes first: if this process dies in between, the run is still "running" and gets picked up again.
   await sink.flush();
   await finishRun(run, end);
@@ -139,8 +151,8 @@ async function runSteps(context: RunContext): Promise<RunEnd> {
   const { run, sink, stop, deps } = context;
   const user = await getUser(run.userId);
   let emptyTurns = 0;
-  /** What the model said next to its latest tool calls: it becomes the answer if the model then has nothing to add. */
-  let interim: { messageId: string; text: string } | null = null;
+  /** The progress note of the model's latest tool calls, as this driver put it in the chat: there it can become the answer in place. */
+  let note: { messageId: string; text: string } | null = null;
 
   for (;;) {
     const transcript = await loadTranscript(run.conversationId);
@@ -148,13 +160,15 @@ async function runSteps(context: RunContext): Promise<RunEnd> {
     const answer = lastAnswer(transcript, run.id);
 
     if (step.kind === "run_tools") {
-      await runTools(context, step.calls, transcript);
+      await runTools(context, step, transcript);
       continue;
     }
     if (stop.aborted) return interrupted(answer);
 
     // Safe point: no tool call is open, so user messages that arrived meanwhile can join the transcript.
-    const delivered = ruleDriven(transcript, run.id) ? [] : await deliverUserMessages(run);
+    const waiting = turnsInRun(transcript, run.id) >= MAX_RUN_TURNS ? [] : await waitingMessages(run.conversationId);
+    const through = deliverThrough(transcript, run.id, waiting);
+    const delivered = through === null ? [] : await deliverMessages(run, through);
     if (delivered.length > 0) {
       for (const messageSeq of delivered) sink.emit({ type: "user_message_delivered", messageSeq });
       continue;
@@ -186,19 +200,20 @@ async function runSteps(context: RunContext): Promise<RunEnd> {
     }
     if (turn.content === null && turn.toolCalls.length === 0) {
       if (++emptyTurns <= 1) continue;
-      // Nothing more to say after its tools: what it said alongside them stands as the answer.
-      if (interim === null) throw new Error("The model returned an empty answer.");
-      sink.emit({ type: "assistant_message", ...interim, interim: false });
-      return { status: "completed", outputText: interim.text, error: null };
+      // Nothing more to say after its tools: what it said alongside them stands as the answer. Read from the
+      // transcript, so an older note is never taken for it, and a driver that took the run over finds it too.
+      const said = standingNote(transcript, run.id);
+      if (said === null) throw new Error("The model returned an empty answer.");
+      sink.emit({ type: "assistant_message", messageId: note?.text === said ? note.messageId : messageId, text: said, interim: false });
+      return { status: "completed", outputText: said, error: null };
     }
     // Providers don't guarantee unique tool call ids across turns; ours double as UI ids and idempotency keys.
     const toolCalls = turn.toolCalls.map((call): ToolCall => ({ ...call, id: `call_${crypto.randomUUID().replaceAll("-", "")}` }));
     await appendAssistantMessage(run, turn.content, toolCalls);
     emptyTurns = 0;
-    if (turn.content === null) continue;
     // Text that comes with tool calls is a progress note; the answer is the text of a turn without them.
-    interim = toolCalls.length > 0 ? { messageId, text: turn.content } : null;
-    sink.emit({ type: "assistant_message", messageId, text: turn.content, interim: interim !== null });
+    note = turn.content !== null && toolCalls.length > 0 ? { messageId, text: turn.content } : null;
+    if (turn.content !== null) sink.emit({ type: "assistant_message", messageId, text: turn.content, interim: note !== null });
   }
 }
 
@@ -215,16 +230,20 @@ function lastAnswer(transcript: readonly TranscriptMessage[], runId: string): st
 /**
  * Answers every open tool call. Read-only batches run in parallel; a batch with an acting tool runs in the
  * model's order, one at a time. After a stop, calls that have not started are answered with "Interrupted".
+ * Calls another run left open are answered, never run: that run failed and told the user so, and what it was about
+ * to do is not carried out unasked by whatever run comes next (a brief, which only reads, least of all).
  */
-async function runTools(context: RunContext, calls: readonly ToolCall[], transcript: readonly TranscriptMessage[]): Promise<void> {
+async function runTools(context: RunContext, step: Extract<Step, { kind: "run_tools" }>, transcript: readonly TranscriptMessage[]): Promise<void> {
   const { run, sink, stop, deps } = context;
+  const leftOpen = step.runId !== run.id;
   const overBudget = turnsSinceUser(transcript) > MAX_TOOL_TURNS;
   const toolOutputs = transcript.flatMap((message) => (message.role === "tool" ? [message.content] : []));
-  const userTexts = transcript.flatMap((message) => (message.role === "user" ? [message.content, message.context?.selection ?? ""] : []));
+  const userTexts = saidByUser(transcript);
   const tools = toolsFor(transcript, run.id, deps.tools);
-  const batch = calls.map((call) => ({ call, prepared: prepareCall(tools, call) }));
+  const batch = step.calls.map((call) => ({ call, prepared: prepareCall(tools, call) }));
 
   const answer = async ({ call, prepared }: (typeof batch)[number]): Promise<void> => {
+    if (leftOpen) return appendToolResult(run, call, LEFT_OPEN);
     if (overBudget) return appendToolResult(run, call, TOOL_BUDGET_SPENT);
     // The model's mistake, not something the user needs to watch: the error goes back to the model only.
     if (!prepared.ok) return appendToolResult(run, call, prepared.error);

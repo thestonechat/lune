@@ -2,6 +2,7 @@
  * Crypto news from keyless RSS/Atom feeds. Tolerant regex parsing, no XML library.
  * Feeds are cached for a few minutes per process; a feed that fails or times out is skipped.
  */
+import { clip } from "../json";
 import type { NewsItem } from "../widgets";
 import { cached } from "./cache";
 import { BROWSER_USER_AGENT, fetchText } from "./http";
@@ -92,7 +93,7 @@ function parseFeed(xml: string, publisher: string): NewsItem[] {
     const block = match[2] ?? "";
     const title = cleanText(tagText(block, "title") ?? "");
     const url = itemLink(block);
-    if (title === "" || url === null || !URL.canParse(url)) continue;
+    if (title === "" || url === null || !/^https?:\/\//i.test(url) || !URL.canParse(url)) continue;
     const link = new URL(url);
     for (const param of [...link.searchParams.keys()]) if (param.startsWith("utm_")) link.searchParams.delete(param);
     const published = new Date(cleanText(tagText(block, "pubDate") ?? tagText(block, "published") ?? tagText(block, "updated") ?? ""));
@@ -101,7 +102,7 @@ function parseFeed(xml: string, publisher: string): NewsItem[] {
       title,
       url: link.toString(),
       publishedAt: Number.isNaN(published.getTime()) ? null : published.toISOString(),
-      summary: summary === "" || summary === title ? null : summary.length > SUMMARY_LIMIT ? `${summary.slice(0, SUMMARY_LIMIT)}…` : summary,
+      summary: summary === "" || summary === title ? null : summary.length > SUMMARY_LIMIT ? `${clip(summary, SUMMARY_LIMIT)}…` : summary,
       imageUrl: itemImage(block),
       ...sourceOf(link.toString()),
       publisher,

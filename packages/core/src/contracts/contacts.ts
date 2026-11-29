@@ -11,7 +11,7 @@
  */
 import { z } from "zod";
 import { approvalSchema } from "./approvals";
-import { idSchema, networkSchema, solanaAddressSchema, timestampSchema } from "./common";
+import { idSchema, lineSchema, networkSchema, solanaAddressSchema, textSchema, timestampSchema } from "./common";
 import { onchainStateSchema, warningSchema } from "./wallet";
 
 /** Mirrors the `contact_kind` enum. */
@@ -75,13 +75,13 @@ export type LookalikeCheck = z.infer<typeof lookalikeCheckSchema>;
 export const saveContactRequestSchema = z.object({
   /** Add the address to this existing contact instead of creating one. */
   contactId: idSchema.optional(),
-  name: z.string().trim().min(1).max(64),
+  name: lineSchema.trim().min(1).max(64),
   address: solanaAddressSchema,
-  label: z.string().max(64).optional(),
+  label: lineSchema.max(64).optional(),
   source: addressSourceSchema,
   sourceUrl: z.url().optional(),
   /** Text around the address at save time. */
-  sourceContext: z.string().max(500).optional(),
+  sourceContext: textSchema.max(500).optional(),
 });
 export type SaveContactRequest = z.infer<typeof saveContactRequestSchema>;
 

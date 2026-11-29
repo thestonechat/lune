@@ -8,7 +8,7 @@ import { vaultKeys } from './useVault';
 const TOUCH_EVERY_MS = 30_000;
 
 /**
- * Keeps an open page in sync: server changes → invalidate server queries; vault changes → refetch lock state.
+ * Keeps an open page in sync: server changes → invalidate server queries; vault changes → refetch lock state and Touch ID.
  * User activity on the page extends the auto-lock deadline (throttled).
  */
 export function useLiveData(): void {
@@ -18,7 +18,8 @@ export function useLiveData(): void {
     const offApi = api.subscribe(() => {
       for (const key of serverDomains) void client.invalidateQueries({ queryKey: key });
     });
-    const offVault = onLuneEvent(() => void client.invalidateQueries({ queryKey: vaultKeys.status }));
+    // Lock state and the Touch ID set-up (changed in another page) both live under ['vault'].
+    const offVault = onLuneEvent(() => void client.invalidateQueries({ queryKey: vaultKeys.all }));
     return () => {
       offApi();
       offVault();

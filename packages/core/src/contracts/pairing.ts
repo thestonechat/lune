@@ -28,7 +28,7 @@
  */
 import { z } from "zod";
 import { approvalSchema } from "./approvals";
-import { idSchema, solanaAddressSchema, timestampSchema } from "./common";
+import { idSchema, lineSchema, solanaAddressSchema, timestampSchema } from "./common";
 import { deviceLoginRequestSchema, passkeyOptionsRequestSchema, sessionTokenSchema } from "./sessions";
 import { ownerSignerSchema, ownerSignRequestSchema, passkeyCreationOptionsSchema, passkeyRegistrationSchema } from "./signing";
 import { signerKindSchema } from "./wallet";
@@ -59,7 +59,7 @@ export type PairingClaimOptions = z.infer<typeof pairingClaimOptionsSchema>;
 export const pairingClaimRequestSchema = z.object({
   code: z.string().min(1),
   /** "iPhone" — shown in the extension's confirmation. */
-  label: z.string().max(64),
+  label: lineSchema.max(64),
   registration: passkeyRegistrationSchema,
 });
 export type PairingClaimRequest = z.infer<typeof pairingClaimRequestSchema>;

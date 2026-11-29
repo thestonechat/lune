@@ -1,6 +1,6 @@
 "use client";
 
-import { useEndEditingWhenIdle, useRestoreViewportAfterKeyboard } from "@lune/ui/focus";
+import { useEndEditingWhenIdle } from "@lune/ui/focus";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { MotionConfig } from "motion/react";
 import { usePathname, useRouter } from "next/navigation";
@@ -20,12 +20,10 @@ function App({ children }: { children: ReactNode }) {
   const [client] = useState(makeQueryClient);
   // No text field stays focused once nobody is typing in it: iOS offers Shake to Undo while one is (see @lune/ui/focus).
   useEndEditingWhenIdle(usePathname());
-  // …and the tab bar returns to the true bottom once the keyboard closes.
-  useRestoreViewportAfterKeyboard();
+  useEffect(() => registerServiceWorker(client), [client]);
   // Behind that first frame: keep the saved cache current, refresh what Home and the tabs show, and fetch every
   // screen's shell so no tap waits on the server.
   useEffect(() => {
-    registerServiceWorker();
     prefetchScreens(router);
     prefetchStartup(client);
     return persistCache(client);

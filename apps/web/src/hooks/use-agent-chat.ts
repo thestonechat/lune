@@ -8,11 +8,14 @@ import { agentTransport } from "@/lib/agent/transport";
 import { chatQueries, queryKeys } from "@/lib/queries";
 import { useChatStore } from "@/stores/chat-store";
 
+/** Everything a run's tools may have changed. */
+const afterRun: QueryKey[] = [queryKeys.wallet.all, queryKeys.activity.all, queryKeys.allowance.all, queryKeys.approvals.all, queryKeys.rules.all];
+
 /** What a live event means for cached server state. */
 function touchedBy(event: AgentEvent): QueryKey[] {
   if (event.type === "approval_required") return [queryKeys.approvals.all];
   // A tool may have changed state without a widget saying so.
-  if (event.type === "run_finished") return [queryKeys.wallet.all, queryKeys.activity.all, queryKeys.allowance.all, queryKeys.approvals.all, queryKeys.rules.all];
+  if (event.type === "run_finished") return afterRun;
   if (event.type !== "widget") return [];
   switch (event.widget.type) {
     case "tx_result":
@@ -73,7 +76,10 @@ export function useAgentChat() {
       try {
         const opened = await client.open();
         if (controller.signal.aborted) return;
+        const seen = qc.getQueryData<typeof opened>(timelineKey)?.cursor;
         qc.setQueryData(timelineKey, opened);
+        // Events landed while the screen was hidden or closed: what they changed was never refreshed here.
+        if (seen !== undefined && seen !== opened.cursor) for (const queryKey of afterRun) void qc.invalidateQueries({ queryKey });
         setConnection("live");
         for await (const event of client.events(opened.cursor, controller.signal)) {
           qc.setQueryData(timelineKey, (current = emptyTimeline) => applyEvent(current, event));

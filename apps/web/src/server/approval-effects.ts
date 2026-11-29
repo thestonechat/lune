@@ -3,7 +3,7 @@
  * confirmations), and what changes in our own records once it is decided.
  */
 import type { ApprovalPayload } from "@lune/core/contracts";
-import { getSigners, type ChainFailure, type OwnerAction } from "@lune/core/solana";
+import { getSigners, type LandedOutcome, type OwnerAction } from "@lune/core/solana";
 import { asSolanaAddress, type SolanaSignature } from "@lune/core/types";
 import { allowances, automationRules, contactAddresses, db, transactions, walletSigners } from "@lune/db";
 import { and, eq } from "drizzle-orm";
@@ -43,19 +43,12 @@ const tokenId = async (mint: string) => (await tokenByMint(mint)).id;
 const roleOf = async (wallet: WalletRow, publicKey: string) =>
   (await getSigners(chain(), wallet.accountAddress)).find((role) => role.key.publicKey === publicKey)?.roleId ?? null;
 
-/** The owner-signed transaction an approval sent — kept whether the chain confirmed or refused it. */
-export async function recordTransaction(payload: ApprovalPayload, { approvalId, userId, wallet }: Decision, signature: SolanaSignature, failure: ChainFailure | null) {
-  const sent = {
-    userId,
-    walletId: wallet.id,
-    approvalId,
-    signature,
-    signer: "owner" as const,
-    status: failure ? ("failed" as const) : ("confirmed" as const),
-    errorCode: failure?.reason,
-    errorMessage: failure?.message,
-    confirmedAt: new Date().toISOString(),
-  };
+/**
+ * The owner-signed transaction an approval sends, written down as it goes out (`submitted`): whatever happens to
+ * the request after that, the approval has a signature to be settled by. `settleTransaction` adds the outcome.
+ */
+export async function recordTransaction(payload: ApprovalPayload, { approvalId, userId, wallet }: Decision, signature: SolanaSignature) {
+  const sent = { userId, walletId: wallet.id, approvalId, signature, signer: "owner" as const, status: "submitted" as const };
   if (payload.kind === "payment") {
     await db.insert(transactions).values({
       ...sent,
@@ -82,6 +75,15 @@ export async function recordTransaction(payload: ApprovalPayload, { approvalId, 
   } else {
     await db.insert(transactions).values({ ...sent, kind: payload.kind === "update_allowance" ? "allowance_change" : "signer_change", direction: "internal" });
   }
+}
+
+/** What the chain did with an approval's transaction — kept whether it confirmed or refused it. */
+export async function settleTransaction(wallet: WalletRow, landed: LandedOutcome) {
+  const failure = landed.status === "failed" ? landed.failure : null;
+  await db
+    .update(transactions)
+    .set({ status: failure ? "failed" : "confirmed", errorCode: failure?.refused ? failure.reason : null, errorMessage: failure?.message ?? null, confirmedAt: new Date().toISOString() })
+    .where(and(eq(transactions.walletId, wallet.id), eq(transactions.signature, landed.signature)));
 }
 
 /** The approval was carried out: bring our records in line with it. */

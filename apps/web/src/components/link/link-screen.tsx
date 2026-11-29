@@ -16,8 +16,10 @@ import { JoinReview } from "./join-review";
  */
 export function LinkScreen() {
   const parsed = joinCodeSchema.safeParse(decodeURIComponent(useRouteParam("code")));
-  const { data: me, error } = useMe();
+  const { data, error } = useMe();
   const signedOut = isApiError(error, "unauthorized");
+  // A session the server ended leaves the last `me` in the cache: sign in again rather than review.
+  const me = signedOut ? undefined : data;
 
   return (
     <PairShell eyebrow="Link a device">

@@ -1,0 +1,603 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Lune — pitch</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%230d1626'/%3E%3Cg transform='rotate(-22 50 50)'%3E%3Cellipse cx='50' cy='50' rx='36' ry='13' fill='none' stroke='%238aaee0' stroke-width='3' opacity='.55'/%3E%3C/g%3E%3Ccircle cx='50' cy='50' r='17' fill='%238aaee0'/%3E%3C/svg%3E">
+
+<style>
+/* Fonts ship next to this file (OFL), so the deck works offline. */
+@font-face { font-family: "Instrument Serif"; font-style: normal; font-weight: 400; font-display: block; src: local("Instrument Serif"), url(fonts/instrument-serif-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Instrument Serif"; font-style: italic; font-weight: 400; font-display: block; src: local("Instrument Serif Italic"), url(fonts/instrument-serif-latin-400-italic.woff2) format("woff2"); }
+@font-face { font-family: "Geist"; font-style: normal; font-weight: 100 900; font-display: block; src: url(fonts/geist-latin-wght-normal.woff2) format("woff2"); }
+@font-face { font-family: "Geist Mono"; font-style: normal; font-weight: 100 900; font-display: block; src: url(fonts/geist-mono-latin-wght-normal.woff2) format("woff2"); }
+
+/* Lune night palette (packages/ui/src/theme.css). */
+:root {
+  --bg: #0a111d; --dusk: #1d2e4a; --surface: #111b2c; --surface-2: #172438;
+  --ink: #e5ecf6; --muted: #8fa0b8; --line: #1f2d44;
+  --accent: #8aaee0; --accent-strong: #a3c2ea; --accent-deep: #5f82b8; --accent-soft: #18283f;
+  --ok: #6cc79e; --warn: #e7c07a; --danger: #e58b8b;
+  --serif: "Instrument Serif", "Iowan Old Style", Georgia, serif;
+  --sans: "Geist", -apple-system, "Segoe UI", system-ui, sans-serif;
+  --mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+  --ease-out: cubic-bezier(.2, .8, .2, 1);
+  --ease-io: cubic-bezier(.65, 0, .35, 1);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; overflow: hidden; background: #060b14; color: var(--ink); font-family: var(--sans); -webkit-font-smoothing: antialiased; }
+body { cursor: default; user-select: none; -webkit-user-select: none; touch-action: none; }
+body.idle { cursor: none; }
+
+/* ---------- Stage: 1920×1080, scaled to fit, letterboxed ---------- */
+#stage {
+  position: absolute; left: 50%; top: 50%; width: 1920px; height: 1080px; overflow: hidden;
+  transform-origin: 50% 50%;
+  background: radial-gradient(120% 90% at 85% 0%, #142238 0%, var(--bg) 55%), var(--bg);
+}
+
+/* Ambient glows that drift a little per slide (parallax depth). */
+#bg { position: absolute; inset: -240px; transition: transform 1.8s var(--ease-io); pointer-events: none; }
+#bg i { position: absolute; border-radius: 50%; }
+#bg .g1 { width: 1500px; height: 1100px; right: -100px; top: -380px; background: radial-gradient(closest-side, rgba(95,130,184,.30), rgba(95,130,184,0)); }
+#bg .g2 { width: 1400px; height: 1000px; left: -300px; bottom: -420px; background: radial-gradient(closest-side, rgba(29,46,74,.95), rgba(29,46,74,0)); }
+#bg .g3 { width: 900px; height: 700px; left: 900px; bottom: -200px; background: radial-gradient(closest-side, rgba(138,174,224,.10), rgba(138,174,224,0)); }
+
+/* ---------- The orbit: one shared element that travels between slides ---------- */
+#orbit { position: absolute; left: 0; top: 0; width: 1000px; height: 1000px; transform-origin: 0 0; color: var(--accent); pointer-events: none; z-index: 1; }
+#orbit .ring { stroke-width: var(--sw, 3); transition: stroke-width 1.5s var(--ease-io); }
+#orbit .moon { r: var(--mr, 5px); transition: r 1.5s var(--ease-io); }
+#orbit svg { width: 100%; height: 100%; overflow: visible; display: block; }
+#orbit .moon { fill: #eef3fb; }
+
+/* Header wordmark (the orbit docks next to it to form the lockup). */
+#wordmark { position: absolute; left: 196px; top: 70px; font: italic 400 50px/1 var(--serif); letter-spacing: -.02em; color: var(--ink); z-index: 4;
+  transition: opacity .8s var(--ease-io), transform 1.2s var(--ease-io); }
+#wordmark b { font-weight: 400; color: var(--accent); }
+#stage.hero #wordmark { opacity: 0; transform: translate3d(0,-12px,0); }
+
+/* Progress + footer */
+#dots { position: absolute; right: 136px; bottom: 74px; display: flex; gap: 12px; z-index: 5; }
+#dots i { width: 8px; height: 8px; border-radius: 4px; background: rgba(143,160,184,.35); transition: width .6s var(--ease-out), background .6s; }
+#dots i.on { width: 32px; background: var(--accent); }
+#site { position: absolute; left: 136px; bottom: 66px; font: 400 24px/1 var(--mono); color: var(--muted); letter-spacing: .01em; z-index: 5; transition: opacity .8s; }
+#stage.hero #dots, #stage.hero #site, #stage[data-slide="4"] #site { opacity: 0; }
+
+/* ---------- Slides ---------- */
+.slide { position: absolute; inset: 0; z-index: 2; pointer-events: none;
+  transition: opacity .8s var(--ease-io), transform 1.2s var(--ease-out); }
+.slide.past { opacity: 0; transform: translate3d(-80px,0,0) scale(.985); }
+.slide.future { opacity: 0; transform: translate3d(100px,0,0) scale(1.01); }
+.slide.active { opacity: 1; transform: none; }
+.notes { display: none; }
+
+/* Staggered reveals. --d = delay in ms after the slide arrives. */
+.r { opacity: 0; transform: translate3d(0,30px,0); transition: opacity .45s var(--ease-io), transform .6s var(--ease-out); }
+.slide.active .r { opacity: 1; transform: none; transition-duration: .9s, 1.2s; transition-delay: calc(var(--d, 0) * 1ms + 380ms); }
+.slide.active .r[data-step="2"] { opacity: 0; transform: translate3d(0,30px,0); transition-delay: 0ms; }
+.slide.active.s2 .r[data-step="2"] { opacity: 1; transform: none; transition-delay: calc(var(--d, 0) * 1ms + 500ms); }
+.slide.active.s2 .r.until2 { opacity: 0; transform: translate3d(0,-20px,0) scale(.98); transition-duration: .6s, .8s; transition-delay: calc(var(--x, 0) * 1ms); }
+
+/* Type */
+.h1 { font: 400 124px/1.0 var(--serif); letter-spacing: -.025em; }
+.h1 em, .h2 em { font-style: italic; color: var(--accent-strong); }
+.h2 { font: 400 96px/1.02 var(--serif); letter-spacing: -.022em; }
+.lead { font: 400 38px/1.35 var(--sans); color: var(--muted); letter-spacing: -.01em; }
+.lead strong { color: var(--ink); font-weight: 500; }
+.t-title { font: 500 34px/1.2 var(--sans); letter-spacing: -.015em; color: var(--ink); }
+.t-sub { font: 400 28px/1.35 var(--sans); color: var(--muted); letter-spacing: -.005em; }
+.mono { font-family: var(--mono); }
+.foot { position: absolute; left: 136px; right: 360px; bottom: 66px; font: 400 21px/1.3 var(--sans); color: rgba(143,160,184,.8); }
+
+.icon { width: 34px; height: 34px; flex: none; stroke: currentColor; fill: none; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+
+/* ---------- 1 · Hook ---------- */
+#s1 .h1 { position: absolute; left: 136px; top: 250px; width: 1300px; font-size: 140px; }
+#s1 .options { position: absolute; left: 136px; top: 640px; display: flex; gap: 40px; }
+.option { position: relative; width: 804px; padding: 44px 48px 46px; border-radius: 28px; background: linear-gradient(180deg, rgba(23,36,56,.92), rgba(17,27,44,.92)); border: 1px solid rgba(163,194,234,.10); overflow: hidden; }
+.option::before { content: ""; position: absolute; right: -120px; top: -140px; width: 360px; height: 320px; border-radius: 50%; background: radial-gradient(closest-side, var(--glow), transparent); opacity: .55; }
+.option .row { display: flex; align-items: center; gap: 18px; margin-bottom: 18px; }
+.option .t-title { font-size: 40px; }
+.option .icon { width: 40px; height: 40px; color: var(--c); }
+.option .t-sub { font-size: 30px; }
+.option.keys { --glow: rgba(229,139,139,.5); --c: var(--danger); }
+.option.clicks { --glow: rgba(231,192,122,.42); --c: var(--warn); }
+
+/* ---------- 2 · The idea ---------- */
+#s2 .copy { position: absolute; left: 136px; top: 232px; width: 860px; }
+#s2 .lead { margin-top: 44px; width: 780px; }
+#s2 .legend { margin-top: 64px; display: grid; gap: 30px; }
+#s2 .legend > div { display: grid; grid-template-columns: 56px 1fr; align-items: center; column-gap: 22px; }
+#s2 .legend svg { width: 56px; height: 56px; }
+#s2 .legend .t-title { font-size: 34px; }
+#s2 .legend .t-sub { font-size: 28px; }
+.you { position: absolute; left: 1400px; top: 586px; transform: translate(-50%,-50%); font: italic 400 64px/1 var(--serif); color: #0d1626; letter-spacing: -.02em; z-index: 4; }
+#s2 .you.r { transform: translate(-50%, calc(-50% + 20px)); }
+#s2.active .you.r { transform: translate(-50%,-50%); }
+.ring-tag { position: absolute; z-index: 4; display: flex; align-items: center; gap: 14px; padding: 14px 22px 14px 18px; border-radius: 999px; background: rgba(13,22,38,.86); border: 1px solid rgba(163,194,234,.28); font: 500 28px/1 var(--sans); white-space: nowrap; box-shadow: 0 20px 60px -20px rgba(0,0,0,.7); }
+.ring-tag .dot { width: 14px; height: 14px; border-radius: 50%; background: #eef3fb; box-shadow: 0 0 0 5px rgba(138,174,224,.25); }
+.ring-tag .k { color: var(--muted); font-weight: 400; }
+.ring-tag.limit { right: 136px; top: 336px; }
+
+/* ---------- 3 · Trust ---------- */
+#s3 .h2 { position: absolute; left: 136px; top: 200px; width: 1650px; font-size: 92px; }
+#s3 .rules { position: absolute; left: 136px; top: 392px; width: 930px; }
+.rule { display: grid; grid-template-columns: 290px 1fr; column-gap: 28px; padding: 30px 0 28px; border-top: 1px solid var(--line); }
+.rule:last-child { border-bottom: 1px solid var(--line); }
+.rule .t-title { font-size: 34px; line-height: 1.15; }
+.rule .t-sub { font-size: 31px; line-height: 1.15; color: var(--ink); opacity: .8; }
+.rule .by { margin-top: 12px; display: flex; align-items: center; gap: 10px; font: 400 21px/1 var(--mono); color: var(--muted); }
+.rule .by i { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); opacity: .7; }
+.rule .by.chain { color: var(--accent); }
+.rule .by.chain i { background: var(--accent); opacity: 1; box-shadow: 0 0 0 4px rgba(138,174,224,.2); }
+.proof { position: absolute; left: 1144px; top: 392px; width: 640px; padding: 36px 40px 34px; border-radius: 32px; overflow: hidden;
+  background: linear-gradient(180deg, rgba(23,36,56,.96), rgba(17,27,44,.96)); border: 1px solid rgba(163,194,234,.12); box-shadow: 0 50px 120px -50px rgba(0,0,0,.9); }
+.proof::before { content: ""; position: absolute; right: -170px; top: -190px; width: 480px; height: 440px; border-radius: 50%; background: radial-gradient(closest-side, rgba(229,139,139,.38), transparent); opacity: 0; transition: opacity 1.4s var(--ease-io); }
+#s3.active .proof::before { opacity: 1; transition-delay: 2.5s; }
+.proof .t-title { position: relative; font: 400 42px/1.1 var(--serif); letter-spacing: -.012em; }
+.tx { position: relative; margin-top: 24px; padding: 20px 24px; border-radius: 18px; background: rgba(10,17,29,.75); border: 1px solid var(--line); font: 400 23px/1.6 var(--mono); color: var(--muted); }
+.tx b { color: var(--ink); font-weight: 500; }
+.tx .line1 { position: relative; display: inline-block; }
+.tx .strike { position: absolute; left: -4px; right: -4px; top: 54%; height: 2px; border-radius: 1px; background: var(--danger); transform: scaleX(0); transform-origin: 0 50%; transition: transform .7s var(--ease-out); }
+#s3.active .tx .strike { transform: scaleX(1); transition-delay: 2.1s; }
+.verdict-row { position: relative; margin-top: 24px; display: flex; align-items: center; justify-content: space-between; gap: 24px; }
+.verdict { display: flex; align-items: center; gap: 18px; opacity: 0; transform: translate3d(0,14px,0); transition: opacity .6s, transform .8s var(--ease-out); }
+#s3.active .verdict { opacity: 1; transform: none; transition-delay: 2.5s; }
+.verdict .x { width: 56px; height: 56px; border-radius: 50%; display: grid; place-items: center; background: rgba(229,139,139,.14); color: var(--danger); flex: none; }
+.verdict .t-title { font: 500 34px/1.1 var(--sans); color: var(--ink); white-space: nowrap; }
+.verdict .code { font: 400 21px/1.2 var(--mono); color: var(--danger); margin-top: 8px; }
+.verify { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.verify .cap { font: 400 19px/1.2 var(--mono); color: var(--muted); white-space: nowrap; }
+.qr { flex: none; padding: 12px; border-radius: 16px; background: #eef3fb; color: #0d1626; line-height: 0; }
+.qr svg { display: block; shape-rendering: crispEdges; }
+
+/* ---------- 4 · What the agent does ---------- */
+#s4 .copy { position: absolute; left: 136px; top: 214px; width: 740px; }
+#s4 .h2 { font-size: 94px; }
+#s4 .feats { margin-top: 64px; display: grid; gap: 38px; }
+#s4 .feat { display: grid; grid-template-columns: 64px 1fr; column-gap: 24px; align-items: start; }
+#s4 .feat .badge { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-strong); border: 1px solid rgba(163,194,234,.14); }
+#s4 .feat .t-title { font-size: 36px; margin-top: 2px; }
+#s4 .feat .t-sub { font-size: 28px; margin-top: 6px; }
+.phones { position: absolute; left: 860px; top: 0; width: 1040px; height: 1080px; }
+.phone-wrap { position: absolute; }
+.phone-wrap.r { transform: translate3d(0,90px,0) scale(.96); transition-duration: .5s, .7s; }
+.slide.active .phone-wrap.r { transform: translate3d(0,0,0) scale(1); transition-duration: 1s, 1.5s; }
+.phone { position: relative; width: 300px; aspect-ratio: 393 / 852; padding: 9px; border-radius: 54px;
+  background: linear-gradient(160deg, #2a3a54 0%, #121b2b 30%, #0b111c 70%, #22324b 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(163,194,234,.22), inset 0 0 0 5px #070b12, 0 60px 120px -40px rgba(0,0,0,.85), 0 0 120px -30px rgba(138,174,224,.28); }
+.phone .screen { position: relative; width: 100%; height: 100%; border-radius: 46px; overflow: hidden; background: var(--bg); padding-top: 13%; }
+.phone .screen::before { content: "9:41"; position: absolute; left: 13%; top: 4.6%; font: 600 13px/1 var(--sans); color: var(--ink); letter-spacing: .01em; }
+.phone .screen::after { content: ""; position: absolute; right: 11%; top: 4.9%; width: 40px; height: 11px;
+  background: no-repeat left center / 17px 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 17 11'%3E%3Cg fill='%23e5ecf6'%3E%3Crect x='0' y='7' width='3' height='4' rx='1'/%3E%3Crect x='4.6' y='5' width='3' height='6' rx='1'/%3E%3Crect x='9.2' y='2.5' width='3' height='8.5' rx='1'/%3E%3Crect x='13.8' y='0' width='3' height='11' rx='1'/%3E%3C/g%3E%3C/svg%3E"),
+  no-repeat right center / 21px 11px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 21 11'%3E%3Crect x='.5' y='.5' width='17' height='10' rx='3' fill='none' stroke='%23e5ecf6' opacity='.5'/%3E%3Crect x='2' y='2' width='12' height='7' rx='1.6' fill='%23e5ecf6'/%3E%3Crect x='18.6' y='3.5' width='1.6' height='4' rx='.8' fill='%23e5ecf6' opacity='.5'/%3E%3C/svg%3E"); }
+.phone .screen img { display: block; width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.phone .island { position: absolute; left: 50%; top: 19px; width: 86px; height: 25px; margin-left: -43px; border-radius: 14px; background: #000; z-index: 2; }
+.phone-wrap.p1 { left: 8px; top: 270px; }
+.phone-wrap.p2 { left: 297px; top: 178px; z-index: 2; }
+.phone-wrap.p3 { left: 616px; top: 270px; }
+.phone-wrap.p2 .phone { width: 330px; }
+
+/* ---------- 5 · Business, then the live demo ---------- */
+#s5 .h2 { position: absolute; left: 136px; top: 214px; font-size: 96px; }
+.money { position: absolute; left: 136px; top: 392px; width: 1648px; display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.money .card { position: relative; padding: 44px 48px 46px; border-radius: 28px; background: linear-gradient(180deg, rgba(23,36,56,.92), rgba(17,27,44,.92)); border: 1px solid rgba(163,194,234,.10); overflow: hidden; }
+.money .card::before { content: ""; position: absolute; right: -120px; top: -140px; width: 380px; height: 340px; border-radius: 50%; background: radial-gradient(closest-side, var(--glow), transparent); opacity: .55; }
+.money .card.earn { --glow: rgba(138,174,224,.42); }
+.money .card.cost { --glow: rgba(108,199,158,.36); }
+.money .n { position: relative; font: 400 150px/.9 var(--serif); letter-spacing: -.03em; color: var(--accent-strong); }
+.money .t-title { position: relative; margin-top: 28px; font-size: 40px; }
+.money .t-sub { position: relative; margin-top: 10px; font-size: 29px; }
+.unit { position: absolute; left: 136px; top: 806px; width: 1648px; padding-top: 34px; border-top: 1px solid var(--line); display: flex; align-items: baseline; justify-content: space-between; gap: 40px; }
+.unit .t-title { font-size: 38px; }
+.unit .t-title b { font-weight: 500; color: var(--accent-strong); }
+.unit .t-sub { font-size: 28px; white-space: nowrap; }
+.demo { position: absolute; left: 0; right: 0; top: 600px; text-align: center; z-index: 4; }
+.demo .h1 { font-size: 132px; }
+.demo .t-sub { margin-top: 26px; font: 400 32px/1 var(--mono); color: var(--accent); }
+
+/* ---------- 6 · Next + ask, then the close ---------- */
+#s6 .h2 { position: absolute; left: 136px; top: 214px; }
+.next { position: absolute; left: 136px; top: 400px; width: 1000px; display: grid; grid-template-columns: 1fr 1fr; gap: 48px 56px; }
+.next .t-title { font-size: 36px; }
+.next .t-sub { margin-top: 10px; font-size: 28px; }
+.next .num { font: 400 22px/1 var(--mono); color: var(--accent); margin-bottom: 16px; }
+.ask { position: absolute; left: 1220px; top: 400px; width: 564px; padding: 44px; border-radius: 32px; background: linear-gradient(180deg, rgba(23,36,56,.96), rgba(17,27,44,.96)); border: 1px solid rgba(163,194,234,.14); }
+.ask .t-title { font: 400 46px/1.08 var(--serif); letter-spacing: -.015em; }
+.ask .t-sub { margin-top: 16px; font-size: 28px; }
+.ask .try { margin-top: 34px; display: flex; align-items: center; gap: 26px; }
+.ask .try .mono { font-size: 26px; color: var(--accent); }
+.close { position: absolute; left: 0; right: 0; top: 540px; text-align: center; z-index: 4; }
+.close .word { font: italic 400 200px/1 var(--serif); letter-spacing: -.03em; }
+.close .word b { font-weight: 400; color: var(--accent); }
+.close .lead { margin-top: 26px; font-size: 44px; color: #d3ddeb; }
+
+/* ---------- Speaker notes (outside the stage, not scaled) ---------- */
+#notes { position: fixed; left: 0; right: 0; bottom: 0; max-height: 42vh; overflow: auto; padding: 22px 32px 28px; background: rgba(5,9,16,.94); border-top: 1px solid #22324b; font: 400 19px/1.55 var(--sans); color: #c9d5e6; z-index: 50; transform: translateY(100%); transition: transform .35s var(--ease-out); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+#notes.open { transform: none; }
+#notes header { display: flex; gap: 22px; align-items: baseline; margin-bottom: 10px; font: 500 15px/1 var(--mono); color: var(--accent); }
+#notes header .clock { margin-left: auto; color: var(--ink); font-size: 18px; }
+#notes p { max-width: 1100px; }
+#notes p + p { margin-top: 8px; }
+#notes .stage-dir { color: var(--warn); }
+#hint { position: fixed; right: 18px; bottom: 14px; font: 400 12px/1 var(--mono); color: rgba(143,160,184,.5); z-index: 40; transition: opacity .6s; }
+body.idle #hint, body.presenting #hint { opacity: 0; }
+
+#stage.no-anim #orbit, #stage.no-anim #bg, #stage.no-anim .slide { transition: none !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .slide, .r, .phone-wrap.r, #orbit, #bg, #wordmark, .proof::before, .tx .strike, .verdict, #dots i { transition-duration: .01ms !important; transition-delay: 0ms !important; }
+  .slide.active .r, .slide.active.s2 .r[data-step="2"] { transition: opacity .25s linear !important; }
+  .slide.past, .slide.future { transform: none; }
+}
+</style>
+</head>
+<body>
+<div id="stage" data-slide="0">
+  <div id="bg"><i class="g1"></i><i class="g2"></i><i class="g3"></i></div>
+
+  <!-- The orbit mark (design/icons/lune-orbit-mark.svg), animated: the moon is the agent, the ring its allowance. -->
+  <div id="orbit" aria-hidden="true">
+    <svg viewBox="0 0 100 100">
+      <defs>
+        <clipPath id="front" clipPathUnits="userSpaceOnUse"><rect x="-10" y="50" width="120" height="60"/></clipPath>
+        <radialGradient id="planet" cx="38%" cy="34%" r="75%"><stop offset="0" stop-color="#b7cff0"/><stop offset=".55" stop-color="#8aaee0"/><stop offset="1" stop-color="#6f93c9"/></radialGradient>
+        <path id="orbit-path" d="M86 50 A36 13 0 1 1 14 50 A36 13 0 1 1 86 50"/>
+      </defs>
+      <g transform="rotate(-22 50 50)">
+        <ellipse class="ring" cx="50" cy="50" rx="36" ry="13" fill="none" stroke="currentColor" opacity=".5"/>
+        <circle class="moon" r="5"><animateMotion dur="24s" repeatCount="indefinite" rotate="0"><mpath href="#orbit-path"/></animateMotion></circle>
+      </g>
+      <circle cx="50" cy="50" r="17" fill="url(#planet)"/>
+      <g transform="rotate(-22 50 50)" clip-path="url(#front)">
+        <ellipse class="ring" cx="50" cy="50" rx="36" ry="13" fill="none" stroke="currentColor"/>
+        <circle class="moon" r="5"><animateMotion dur="24s" repeatCount="indefinite" rotate="0"><mpath href="#orbit-path"/></animateMotion></circle>
+      </g>
+    </svg>
+  </div>
+  <div id="wordmark">lune<b>.</b></div>
+
+  <!-- 1 · Hook -->
+  <section class="slide" id="s1">
+    <h1 class="h1 r">AI agents are about to <em>move our money.</em></h1>
+    <div class="options">
+      <div class="option keys r" style="--d:500">
+        <div class="row">
+          <svg class="icon" viewBox="0 0 24 24"><circle cx="8" cy="15" r="4"/><path d="M10.8 12.2 20 3M16 7l3 3M14 9l2 2"/></svg>
+          <div class="t-title">Hand over your keys</div>
+        </div>
+        <div class="t-sub">One bad prompt can empty the wallet.</div>
+      </div>
+      <div class="option clicks r" style="--d:700">
+        <div class="row">
+          <svg class="icon" viewBox="0 0 24 24"><path d="M9 11V5.5a1.5 1.5 0 0 1 3 0V10m0-1.5a1.5 1.5 0 0 1 3 0V11m0-1a1.5 1.5 0 0 1 3 0v4.5a6 6 0 0 1-6 6h-.5a6 6 0 0 1-4.6-2.2L4.3 15a1.6 1.6 0 0 1 2.4-2.1L9 15"/></svg>
+          <div class="t-title">Approve every action</div>
+        </div>
+        <div class="t-sub">Then it isn't really an agent.</div>
+      </div>
+    </div>
+    <aside class="notes">
+      <p>AI agents are about to handle our money: trading, paying people, buying things for us.</p>
+      <p>Today there are only two ways to let them. Hand the agent your keys, and one bad prompt can empty your wallet. Or approve every single thing it does, and then it isn't really an agent.</p>
+    </aside>
+  </section>
+
+  <!-- 2 · The idea -->
+  <section class="slide" id="s2">
+    <div class="copy">
+      <h2 class="h1 r">An allowance,<br><em>not your keys.</em></h2>
+      <p class="lead r" style="--d:250">Lune's agent acts on its own, inside a daily limit that <strong>Solana enforces</strong>.</p>
+      <div class="legend">
+        <div class="r" style="--d:600">
+          <svg viewBox="0 0 56 56"><ellipse cx="28" cy="28" rx="25" ry="9" transform="rotate(-22 28 28)" fill="none" stroke="#8aaee0" stroke-width="1.6"/><circle cx="51" cy="22" r="3.6" fill="#eef3fb"/></svg>
+          <div><div class="t-title">Inside the limit</div><div class="t-sub">It buys, sells and pays. No prompts.</div></div>
+        </div>
+        <div class="r" style="--d:800">
+          <svg viewBox="0 0 56 56"><circle cx="28" cy="28" r="15" fill="#8aaee0"/></svg>
+          <div><div class="t-title">Everything else</div><div class="t-sub">Only you, with Face ID.</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="you r" style="--d:1100">you</div>
+    <div class="ring-tag limit r" style="--d:1500"><span class="dot"></span>Agent <span class="k">· up to $50 a day</span></div>
+    <aside class="notes">
+      <p>Lune is the first wallet you can actually trust an AI agent with.</p>
+      <p>The agent gets an allowance, not your keys. Inside a daily limit it acts on its own: it buys, sells and pays without asking you. That limit isn't a setting on our server. It's written into a smart account on Solana, so the blockchain enforces it.</p>
+      <p>Anything beyond it needs you, with Face ID. No seed phrase.</p>
+    </aside>
+  </section>
+
+  <!-- 3 · Why you can trust it -->
+  <section class="slide" id="s3">
+    <h2 class="h2 r">Bounded by the blockchain, <em>not by trust.</em></h2>
+    <div class="rules">
+      <div class="rule r" style="--d:250"><div class="t-title">Daily limit</div><div><div class="t-sub">The most the agent can ever move.</div><div class="by chain"><i></i>enforced on Solana</div></div></div>
+      <div class="rule r" style="--d:400"><div class="t-title">Sells</div><div><div class="t-sub">Only into the swap. Never to a wallet.</div><div class="by chain"><i></i>enforced on Solana</div></div></div>
+      <div class="rule r" style="--d:550"><div class="t-title">Payments</div><div><div class="t-sub">Only to people you saved.</div><div class="by"><i></i>enforced by Lune</div></div></div>
+      <div class="rule r" style="--d:700"><div class="t-title">Everything else</div><div><div class="t-sub">Your Face ID. No seed phrase.</div><div class="by"><i></i>passkey</div></div></div>
+    </div>
+    <div class="proof r" style="--d:900">
+      <div class="t-title">We stole the agent's key<br>and went for the SOL.</div>
+      <div class="tx"><span class="line1"><b>Send <span data-proof="amount">0.28 tSOL</span></b> → our own wallet<span class="strike"></span></span><br>signed with the agent's key</div>
+      <div class="verdict-row">
+        <div class="verdict">
+          <div class="x"><svg class="icon" viewBox="0 0 24 24" style="width:28px;height:28px"><path d="M6 6l12 12M18 6 6 18"/></svg></div>
+          <div><div class="t-title">Refused by Solana</div><div class="code">program error 3006</div></div>
+        </div>
+        <div class="verify"><div class="qr"><svg viewBox="0 0 49 49" width="128" height="128" role="img" aria-label="QR code: the refused transaction on Solana Explorer"><path stroke="currentColor" d="M0 0.5h7m1 0h1m2 0h2m1 0h1m2 0h2m1 0h1m3 0h1m5 0h2m3 0h2m3 0h1m1 0h7M0 1.5h1m5 0h1m1 0h2m3 0h1m1 0h1m1 0h1m2 0h1m4 0h2m5 0h3m3 0h3m1 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m2 0h1m1 0h3m1 0h1m1 0h1m1 0h2m2 0h1m2 0h1m1 0h3m1 0h1m1 0h2m1 0h1m1 0h2m1 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h4m5 0h1m1 0h1m1 0h1m2 0h3m4 0h1m1 0h5m1 0h1m2 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m4 0h1m1 0h1m2 0h3m1 0h1m1 0h5m1 0h1m2 0h1m3 0h3m4 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m2 0h2m1 0h2m2 0h3m2 0h2m3 0h3m1 0h2m3 0h1m2 0h1m3 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h1m3 0h4m4 0h3m3 0h1m1 0h1m3 0h1m3 0h1m3 0h1M0 8.5h1m1 0h2m1 0h3m1 0h1m1 0h1m1 0h1m4 0h1m1 0h1m1 0h9m3 0h2m2 0h2m2 0h1m2 0h1m1 0h2M0 9.5h1m1 0h3m4 0h1m3 0h1m1 0h1m1 0h1m4 0h4m1 0h2m1 0h3m2 0h3m3 0h5m1 0h2M1 10.5h2m3 0h1m1 0h3m1 0h2m2 0h4m1 0h1m1 0h1m1 0h1m4 0h1m4 0h1m3 0h5m1 0h1M0 11.5h1m1 0h4m1 0h1m2 0h2m3 0h1m3 0h1m1 0h2m2 0h2m2 0h1m1 0h2m2 0h2m1 0h1m1 0h1m1 0h1m1 0h3M6 12.5h1m1 0h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h1m1 0h5m1 0h3m1 0h1m1 0h3m1 0h2M1 13.5h2m1 0h2m1 0h1m2 0h3m2 0h1m2 0h2m1 0h2m1 0h4m3 0h3m3 0h3m1 0h1m1 0h2m1 0h1m1 0h1M0 14.5h1m1 0h1m2 0h3m1 0h1m5 0h3m1 0h2m5 0h2m2 0h2m2 0h2m2 0h1m3 0h1m1 0h2m1 0h1M0 15.5h2m2 0h1m2 0h3m1 0h3m2 0h1m1 0h3m1 0h2m1 0h3m1 0h1m7 0h1m1 0h2m3 0h2m2 0h1M0 16.5h1m1 0h1m1 0h1m1 0h3m2 0h1m3 0h2m1 0h1m1 0h1m2 0h1m1 0h7m2 0h1m3 0h1m2 0h1m1 0h6M1 17.5h1m1 0h3m3 0h5m2 0h1m4 0h4m4 0h6m4 0h3m1 0h4M0 18.5h1m1 0h1m3 0h1m1 0h4m2 0h1m2 0h3m2 0h1m1 0h1m1 0h1m1 0h1m1 0h7m1 0h3m2 0h1m1 0h1m1 0h2M0 19.5h2m1 0h3m1 0h6m4 0h2m1 0h2m2 0h2m2 0h2m3 0h4m1 0h1m1 0h2m1 0h1m1 0h1M2 20.5h2m2 0h3m1 0h2m1 0h3m2 0h2m1 0h2m2 0h5m5 0h1m1 0h1m1 0h1m2 0h2m1 0h1m1 0h2M0 21.5h1m4 0h1m2 0h3m1 0h1m2 0h2m1 0h2m3 0h1m1 0h2m3 0h1m6 0h1m4 0h4m2 0h1M3 22.5h9m1 0h2m1 0h4m1 0h6m2 0h6m4 0h6M0 23.5h1m3 0h1m3 0h1m1 0h1m2 0h3m3 0h2m1 0h1m3 0h1m1 0h2m1 0h3m1 0h1m2 0h1m1 0h1m3 0h4M2 24.5h3m1 0h1m1 0h4m1 0h1m5 0h4m1 0h1m1 0h1m3 0h2m3 0h3m2 0h1m1 0h1m1 0h1m1 0h2M0 25.5h1m3 0h1m3 0h4m1 0h1m1 0h1m1 0h2m1 0h3m3 0h2m5 0h1m2 0h1m1 0h1m1 0h1m3 0h2m2 0h1M0 26.5h1m1 0h11m2 0h1m1 0h1m2 0h1m1 0h7m1 0h2m1 0h1m1 0h1m2 0h7m1 0h1M0 27.5h2m3 0h1m1 0h1m1 0h1m3 0h4m4 0h1m1 0h1m3 0h2m1 0h1m1 0h1m1 0h1m3 0h1m1 0h2m6 0h1M0 28.5h1m2 0h5m3 0h2m3 0h1m1 0h4m1 0h1m1 0h3m3 0h2m4 0h2m1 0h2m1 0h1m3 0h1M2 29.5h1m1 0h1m3 0h1m1 0h2m1 0h4m1 0h2m2 0h4m1 0h1m1 0h1m1 0h1m1 0h2m1 0h1m4 0h3m4 0h1M1 30.5h2m3 0h3m7 0h1m1 0h2m2 0h1m2 0h1m2 0h1m2 0h3m2 0h1m1 0h2m1 0h2m1 0h2m1 0h2M1 31.5h1m3 0h1m1 0h1m2 0h1m1 0h3m3 0h1m1 0h1m3 0h2m1 0h1m1 0h1m2 0h11m1 0h2m1 0h2M0 32.5h1m2 0h1m2 0h5m1 0h1m4 0h1m2 0h1m1 0h2m4 0h2m1 0h1m3 0h1m5 0h7M0 33.5h1m1 0h3m3 0h1m1 0h1m4 0h2m1 0h2m1 0h6m3 0h1m4 0h3m3 0h1m1 0h1m4 0h1M0 34.5h3m1 0h3m2 0h3m2 0h1m4 0h1m4 0h3m4 0h2m1 0h1m1 0h2m3 0h1M0 35.5h1m2 0h1m1 0h1m1 0h1m1 0h2m1 0h2m1 0h1m2 0h2m7 0h6m1 0h3m1 0h1m3 0h5m1 0h1M6 36.5h1m1 0h3m2 0h1m1 0h1m1 0h1m3 0h2m3 0h1m4 0h1m2 0h1m1 0h1m2 0h1m1 0h1m1 0h2m1 0h3M3 37.5h1m1 0h1m1 0h3m2 0h2m1 0h2m2 0h2m4 0h2m1 0h1m3 0h2m3 0h2m1 0h6m1 0h1M1 38.5h1m3 0h2m5 0h3m5 0h3m4 0h2m1 0h2m4 0h3m1 0h2m1 0h1m1 0h1m1 0h1M1 39.5h3m5 0h1m6 0h1m3 0h5m1 0h1m1 0h1m2 0h3m2 0h2m2 0h1m3 0h1M0 40.5h3m3 0h4m1 0h1m5 0h3m2 0h5m2 0h1m2 0h1m7 0h7m1 0h1M8 41.5h1m1 0h1m3 0h3m2 0h1m1 0h2m3 0h4m2 0h3m1 0h2m1 0h2m3 0h2m1 0h1M0 42.5h7m1 0h1m1 0h3m1 0h2m1 0h1m4 0h1m1 0h1m1 0h1m1 0h1m2 0h1m2 0h1m1 0h3m1 0h1m1 0h1m1 0h1m2 0h2M0 43.5h1m5 0h1m1 0h1m2 0h2m1 0h1m1 0h1m2 0h2m1 0h1m3 0h1m1 0h3m3 0h1m1 0h2m1 0h2m3 0h2m1 0h1M0 44.5h1m1 0h3m1 0h1m3 0h1m2 0h2m1 0h1m2 0h1m1 0h8m1 0h1m2 0h1m1 0h1m1 0h8m1 0h2M0 45.5h1m1 0h3m1 0h1m1 0h1m1 0h1m4 0h2m2 0h4m5 0h1m1 0h3m2 0h1m4 0h7m1 0h1M0 46.5h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h1m2 0h1m1 0h2m2 0h3m1 0h2m3 0h2m1 0h1m2 0h2m1 0h1m2 0h4m1 0h2M0 47.5h1m5 0h1m3 0h1m2 0h1m1 0h4m1 0h3m2 0h1m2 0h3m1 0h6m2 0h2m1 0h1m1 0h2M0 48.5h7m1 0h1m2 0h1m1 0h2m1 0h1m2 0h3m3 0h1m2 0h1m2 0h1m4 0h1m1 0h1m1 0h2m5 0h2"/></svg></div><div class="cap">Solana Explorer</div></div>
+      </div>
+    </div>
+    <aside class="notes">
+      <p>Why can you trust it? Because it's bounded by the blockchain, not by trust.</p>
+      <p>The most the agent can ever move is your daily limit. What it sells can only go into the swap, never to another wallet. It only pays people you saved. Everything else is your Face ID.</p>
+      <p>We tested it the hard way: we stole the agent's key and tried to send its SOL to ourselves. Solana refused. The transaction is public: scan it.</p>
+    </aside>
+  </section>
+
+  <!-- 4 · What the agent does -->
+  <section class="slide" id="s4">
+    <div class="copy">
+      <h2 class="h2 r">Ask. It acts.<br><em>Even while you sleep.</em></h2>
+      <div class="feats">
+        <div class="feat r" style="--d:250">
+          <div class="badge"><svg class="icon" viewBox="0 0 24 24"><path d="M3 17l5-5 4 3 8-9"/><path d="M15 6h5v5"/></svg></div>
+          <div><div class="t-title">Explains the market</div><div class="t-sub">Live prices, charts and news.</div></div>
+        </div>
+        <div class="feat r" style="--d:400">
+          <div class="badge"><svg class="icon" viewBox="0 0 24 24"><path d="M13 3 5 14h6l-1 7 8-11h-6z"/></svg></div>
+          <div><div class="t-title">Buys, sells and pays</div><div class="t-sub">Inside your limit, no Face ID.</div></div>
+        </div>
+        <div class="feat r" style="--d:550">
+          <div class="badge"><svg class="icon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg></div>
+          <div><div class="t-title">Runs your rules overnight</div><div class="t-sub">DCA, price triggers, a morning brief.</div></div>
+        </div>
+      </div>
+    </div>
+    <div class="phones">
+      <div class="phone-wrap p1 r" style="--d:500"><div class="phone"><div class="island"></div><div class="screen"><img src="img/chat-explain.webp" alt=""></div></div></div>
+      <div class="phone-wrap p2 r" style="--d:300"><div class="phone"><div class="island"></div><div class="screen"><img src="img/chat-act.webp" alt=""></div></div></div>
+      <div class="phone-wrap p3 r" style="--d:700"><div class="phone"><div class="island"></div><div class="screen"><img src="img/chat-brief.webp" alt=""></div></div></div>
+    </div>
+    <aside class="notes">
+      <p>So what does it do? You just talk to it, or send it a voice message. It explains the market with live prices, charts and news. It acts: buy ten dollars of SOL, sell half, pay Nika. And it runs rules while you sleep: buy every day, sell if the price drops, and a morning brief that's waiting in the chat at eight.</p>
+    </aside>
+  </section>
+
+  <!-- 5 · Business, then the live demo -->
+  <section class="slide" id="s5" data-steps="2">
+    <h2 class="h2 r until2">How Lune <em>makes money.</em></h2>
+    <div class="money">
+      <div class="card earn r until2" style="--d:200;--x:0">
+        <div class="n">0.1%</div>
+        <div class="t-title">of every swap</div>
+        <div class="t-sub">Taken on-chain, in the same transaction. On mainnet: Jupiter's platform fee.</div>
+      </div>
+      <div class="card cost r until2" style="--d:450;--x:60">
+        <div class="n">5¢</div>
+        <div class="t-title">runs an agent for a whole day</div>
+        <div class="t-sub">A morning brief and 10 chats, on a small open model.</div>
+      </div>
+    </div>
+    <div class="unit r until2" style="--d:900;--x:120">
+      <div class="t-title">A $10 trade earns us <b>1¢</b>. Its AI costs a third of that.</div>
+      <div class="t-sub">DCA and rules use no AI at all.</div>
+    </div>
+    <div class="demo">
+      <div class="h1 r" data-step="2" style="--d:300">Live demo</div>
+      <div class="t-sub r" data-step="2" style="--d:550">lune.money</div>
+    </div>
+    <aside class="notes">
+      <p>How do we make money? 0.1% of every swap, taken on-chain in the same transaction. On mainnet that's Jupiter's platform fee.</p>
+      <p>And the AI is cheap: a small open model. A whole day of agent, a morning brief and ten chats, costs about five cents. A ten-dollar trade earns us a cent; the AI behind it costs a third of that. DCA and rules don't touch the model.</p>
+      <p>It's live at lune dot money, and as a Chrome extension. Let me show you. <span class="stage-dir">[click → Live demo]</span></p>
+      <p class="stage-dir">DEMO (≈40s, phone mirrored): open Ask Lune, the morning brief is already there → ask "Why did SOL move today?" (chart + news) → "Buy $10 of SOL": done, no Face ID → Activity shows it, signed by the agent. If anything stalls, press 4 (the screenshots tell the same story), then 6.</p>
+      <p class="stage-dir">Numbers (Nov 28–29): chat $0.0035, market explainer $0.006, brief $0.011 per run, Qwen 3.8 27B via Wafer. Day = 1 brief + 8 chats + 2 explainers ≈ $0.05; ≈ $1.55 a month. A $5/day DCA pays $0.15 a month and costs no AI. The stage routes to Cerebras first for speed: about 5× that.</p>
+    </aside>
+  </section>
+
+  <!-- 6 · What's next + ask, then the close -->
+  <section class="slide" id="s6" data-steps="2">
+    <h2 class="h2 r until2">What's <em>next.</em></h2>
+    <div class="next">
+      <div class="r until2" style="--d:200;--x:0"><div class="num">01</div><div class="t-title">Mainnet</div><div class="t-sub">Real Jupiter routes, our fee built in.</div></div>
+      <div class="r until2" style="--d:320;--x:40"><div class="num">02</div><div class="t-title">Talk to it anywhere</div><div class="t-sub">Siri, iMessage, a native iOS app.</div></div>
+      <div class="r until2" style="--d:440;--x:80"><div class="num">03</div><div class="t-title">Agents that check out</div><div class="t-sub">Pay merchants, same on-chain limits.</div></div>
+      <div class="r until2" style="--d:560;--x:120"><div class="num">04</div><div class="t-title">Recovery</div><div class="t-sub">Guardians with a time lock.</div></div>
+    </div>
+    <div class="ask r until2" style="--d:700;--x:160">
+      <div class="t-title">Help us take it to mainnet.</div>
+      <div class="try"><div class="qr"><svg viewBox="0 0 25 25" width="150" height="150" role="img" aria-label="QR code: lune.money"><path stroke="currentColor" d="M0 0.5h7m3 0h1m1 0h3m1 0h1m1 0h7M0 1.5h1m5 0h1m3 0h1m1 0h1m2 0h2m1 0h1m5 0h1M0 2.5h1m1 0h3m1 0h1m1 0h1m1 0h2m2 0h3m1 0h1m1 0h3m1 0h1M0 3.5h1m1 0h3m1 0h1m1 0h2m2 0h1m2 0h1m2 0h1m1 0h3m1 0h1M0 4.5h1m1 0h3m1 0h1m1 0h3m2 0h1m2 0h1m1 0h1m1 0h3m1 0h1M0 5.5h1m5 0h1m1 0h1m1 0h6m2 0h1m5 0h1M0 6.5h7m1 0h1m1 0h1m1 0h1m1 0h1m1 0h1m1 0h7M8 7.5h1m1 0h1m2 0h1m2 0h1M0 8.5h1m1 0h5m3 0h2m2 0h1m3 0h5M1 9.5h1m2 0h1m2 0h3m1 0h2m3 0h2m1 0h1m3 0h1M3 10.5h7m5 0h4m2 0h1m1 0h2M2 11.5h1m1 0h2m1 0h3m2 0h1m1 0h1m1 0h5m3 0h1M1 12.5h1m2 0h1m1 0h1m1 0h1m1 0h2m5 0h2m1 0h1m1 0h3M0 13.5h1m1 0h1m1 0h1m2 0h2m3 0h3m1 0h1m2 0h1m1 0h1m1 0h1M0 14.5h1m2 0h1m2 0h2m1 0h2m2 0h5m1 0h3m1 0h2M0 15.5h1m1 0h2m1 0h1m1 0h4m1 0h2m1 0h2m2 0h2m3 0h1M0 16.5h1m1 0h1m1 0h1m1 0h3m1 0h1m1 0h1m1 0h1m1 0h5m1 0h1M8 17.5h3m4 0h2m3 0h2M0 18.5h7m2 0h1m1 0h2m3 0h1m1 0h1m1 0h1m1 0h3M0 19.5h1m5 0h1m1 0h2m1 0h1m2 0h1m1 0h1m3 0h2M0 20.5h1m1 0h3m1 0h1m1 0h1m2 0h1m3 0h6m1 0h1m1 0h1M0 21.5h1m1 0h3m1 0h1m1 0h3m1 0h7m1 0h5M0 22.5h1m1 0h3m1 0h1m1 0h3m2 0h2m1 0h1m4 0h2m1 0h1M0 23.5h1m5 0h1m5 0h2m1 0h7m2 0h1M0 24.5h7m1 0h1m1 0h1m1 0h1m1 0h2m1 0h8"/></svg></div><div class="mono">Try it now<br>lune.money</div></div>
+    </div>
+    <div class="close">
+      <div class="word r" data-step="2" style="--d:300">lune<b>.</b></div>
+      <p class="lead r" data-step="2" style="--d:650">The wallet you can safely hand to an AI.</p>
+    </div>
+    <aside class="notes">
+      <p>Next: mainnet with real Jupiter routes, talking to it from Siri and iMessage, and agents that pay merchants at checkout, all under the same on-chain limits.</p>
+      <p>Help us take it to mainnet. <span class="stage-dir">[click → close]</span></p>
+      <p>Lune. The wallet you can safely hand to an AI. Thank you.</p>
+    </aside>
+  </section>
+
+  <div id="site">lune.money</div>
+  <div id="dots"></div>
+</div>
+
+<div id="notes" aria-live="polite"><header><span class="where"></span><span class="clock">0:00</span></header><div class="body"></div></div>
+<div id="hint">← → navigate · F fullscreen · N notes</div>
+
+<script>
+(() => {
+  const stage = document.getElementById("stage");
+  const slides = [...document.querySelectorAll(".slide")];
+  const orbit = document.getElementById("orbit");
+  const bg = document.getElementById("bg");
+  const dots = document.getElementById("dots");
+  const notes = document.getElementById("notes");
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)");
+
+  /* ---- where the orbit sits: [centerX, centerY, size, opacity] per slide/step ---- */
+  // [centerX, centerY, size, opacity, ring stroke, moon radius] — stroke and moon in the mark's 100-unit space
+  const DOCK = [160, 100, 64, 1, 3, 5];
+  const ORBIT = {
+    "0": DOCK,
+    "1": [1400, 590, 860, 1, .6, 2.4],
+    "2": DOCK,
+    "3": [1330, 620, 1500, .12, .5, 2],
+    "4": DOCK,
+    "4.2": [960, 420, 520, 1, .9, 3],
+    "5": DOCK,
+    "5.2": [960, 392, 440, 1, 1, 3.2],
+  };
+  const HERO = new Set(["4.2", "5.2"]);
+  const tf = ([cx, cy, size]) => `translate3d(${cx - size / 2}px, ${cy - size / 2}px, 0) scale(${size / 1000})`;
+  let orbitAt = null, orbitAnim = null;
+  /* Flights to and from the header dock curve along the top edge (a cubic path, sampled), so the mark never
+     crosses a headline; it stays small near the dock and grows (or shrinks) away from it. Other moves are straight. */
+  function placeOrbit(key, instant) {
+    const to = ORBIT[key];
+    const [, , , op, sw, mr] = to;
+    orbit.style.setProperty("--sw", sw);
+    orbit.style.setProperty("--mr", mr + "px");
+    const from = orbitAt;
+    orbitAt = to;
+    const startT = getComputedStyle(orbit).transform, startO = getComputedStyle(orbit).opacity;
+    orbitAnim?.cancel();
+    orbit.style.transform = tf(to);
+    orbit.style.opacity = op;
+    if (instant || !from || from === to || reduce.matches) return;
+    let frames = [{ transform: startT, opacity: startO }, { transform: tf(to), opacity: op }];
+    if ((from === DOCK) !== (to === DOCK)) {
+      const out = from === DOCK, far = out ? to : from;
+      // Cubic path: lift off the dock first (clear of the wordmark), then run along the top edge.
+      const c1 = out ? [DOCK[0], -30] : [far[0], 40], c2 = out ? [far[0], 40] : [DOCK[0], -30];
+      frames = Array.from({ length: 21 }, (_, i) => {
+        const t = i / 20, u = 1 - t;
+        const x = u * u * u * from[0] + 3 * u * u * t * c1[0] + 3 * u * t * t * c2[0] + t * t * t * to[0];
+        const y = u * u * u * from[1] + 3 * u * u * t * c1[1] + 3 * u * t * t * c2[1] + t * t * t * to[1];
+        const g = out ? t * t * t : 1 - u * u * u;
+        const size = from[2] + (to[2] - from[2]) * g;
+        return { transform: tf([x, y, size]), opacity: from[3] + (to[3] - from[3]) * t };
+      });
+      frames[0] = { transform: startT, opacity: startO };
+    }
+    orbitAnim = orbit.animate(frames, { duration: 1500, easing: "cubic-bezier(.6, 0, .3, 1)" });
+  }
+
+  /* ---- navigation ---- */
+  let cur = 0, step = 1;
+  const steps = (i) => Number(slides[i].dataset.steps || 1);
+  slides.forEach(() => dots.appendChild(document.createElement("i")));
+
+  function render(fromHash) {
+    slides.forEach((s, i) => {
+      s.classList.toggle("active", i === cur);
+      s.classList.toggle("past", i < cur);
+      s.classList.toggle("future", i > cur);
+      s.classList.toggle("s2", i === cur && step >= 2);
+      s.setAttribute("aria-hidden", i !== cur);
+    });
+    const key = step > 1 ? `${cur}.${step}` : String(cur);
+    stage.dataset.slide = cur;
+    stage.dataset.step = step;
+    stage.classList.toggle("hero", HERO.has(key));
+    placeOrbit(key, fromHash);
+    bg.style.transform = `translate3d(${-cur * 36}px, ${cur % 2 ? -24 : 18}px, 0)`;
+    [...dots.children].forEach((d, i) => d.classList.toggle("on", i === cur));
+    const n = slides[cur].querySelector(".notes");
+    notes.querySelector(".where").textContent = `Slide ${cur + 1}/${slides.length}${steps(cur) > 1 ? ` · step ${step}/${steps(cur)}` : ""}`;
+    notes.querySelector(".body").innerHTML = n ? n.innerHTML : "";
+    if (!fromHash) history.replaceState(null, "", `#${cur + 1}${step > 1 ? "." + step : ""}`);
+  }
+
+  let lastSlide = -1;
+  function go(i, s = 1) {
+    i = Math.max(0, Math.min(slides.length - 1, i));
+    s = Math.max(1, Math.min(steps(i), s));
+    if (i === cur && s === step && lastSlide !== -1) return;
+    cur = i; step = s;
+    render();
+    lastSlide = cur;
+    startClock();
+  }
+  const next = () => (step < steps(cur) ? go(cur, step + 1) : cur < slides.length - 1 && go(cur + 1, 1));
+  const prev = () => (step > 1 ? go(cur, step - 1) : go(cur - 1, steps(Math.max(0, cur - 1))));
+
+  /* ---- speaker clock: starts on the first move ---- */
+  let t0 = 0;
+  function startClock() { if (!t0 && lastSlide !== -1 && (cur > 0 || step > 1)) t0 = Date.now(); }
+  setInterval(() => {
+    if (!t0) return;
+    const s = Math.floor((Date.now() - t0) / 1000);
+    notes.querySelector(".clock").textContent = `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+  }, 500);
+
+  /* ---- input ---- */
+  addEventListener("keydown", (e) => {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const k = e.key;
+    if (["ArrowRight", "ArrowDown", "PageDown", " ", "Enter"].includes(k)) { e.preventDefault(); next(); }
+    else if (["ArrowLeft", "ArrowUp", "PageUp", "Backspace"].includes(k)) { e.preventDefault(); prev(); }
+    else if (k === "Home") go(0);
+    else if (k === "End") go(slides.length - 1, steps(slides.length - 1));
+    else if (k === "f" || k === "F") toggleFullscreen();
+    else if (k === "n" || k === "N") notes.classList.toggle("open");
+    else if (/^[1-9]$/.test(k) && Number(k) <= slides.length) go(Number(k) - 1);
+    else if (k === "r" || k === "R") { t0 = 0; notes.querySelector(".clock").textContent = "0:00"; }
+  });
+  function toggleFullscreen() {
+    const d = document, el = d.documentElement;
+    if (d.fullscreenElement || d.webkitFullscreenElement) (d.exitFullscreen || d.webkitExitFullscreen).call(d);
+    else (el.requestFullscreen || el.webkitRequestFullscreen)?.call(el);
+  }
+  document.addEventListener("fullscreenchange", () => document.body.classList.toggle("presenting", !!document.fullscreenElement));
+
+  let sx = 0, sy = 0, st = 0, swiped = false;
+  addEventListener("pointerdown", (e) => { sx = e.clientX; sy = e.clientY; st = Date.now(); swiped = false; });
+  addEventListener("pointerup", (e) => {
+    if (e.target.closest("#notes")) return;
+    const dx = e.clientX - sx, dy = e.clientY - sy;
+    if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) && Date.now() - st < 800) { swiped = true; dx < 0 ? next() : prev(); return; }
+    if (e.button !== 0 || Math.abs(dx) > 10 || Math.abs(dy) > 10) return;
+    e.clientX < innerWidth * 0.2 ? prev() : next();
+  });
+  addEventListener("contextmenu", (e) => { e.preventDefault(); prev(); });
+
+  // Cursor and key hint fade after a moment of stillness (and shortly after load).
+  let idle = setTimeout(() => document.body.classList.add("idle"), 4000);
+  addEventListener("mousemove", () => { document.body.classList.remove("idle"); clearTimeout(idle); idle = setTimeout(() => document.body.classList.add("idle"), 2200); });
+
+  /* ---- fit the 1920×1080 stage to any window ---- */
+  function fit() {
+    const s = Math.min(innerWidth / 1920, innerHeight / 1080);
+    stage.style.transform = `translate(-50%, -50%) scale(${s})`;
+  }
+  addEventListener("resize", fit);
+  fit();
+
+  /* reduced motion: the moon rests where the logo has it */
+  const svg = orbit.querySelector("svg");
+  function motionPref() { if (reduce.matches) { svg.pauseAnimations(); svg.setCurrentTime(2.4); } else svg.unpauseAnimations(); }
+  reduce.addEventListener?.("change", motionPref);
+  motionPref();
+
+  /* ---- start from the URL hash (#3 or #3.2), without animating in from nowhere ---- */
+  function fromHash() {
+    const m = location.hash.match(/^#(\d+)(?:\.(\d+))?/);
+    return m ? [Number(m[1]) - 1, Number(m[2] || 1)] : [0, 1];
+  }
+  const [hi, hs] = fromHash();
+  cur = Math.max(0, Math.min(slides.length - 1, hi)); step = Math.max(1, Math.min(steps(cur), hs));
+  stage.classList.add("no-anim");
+  render(true);
+  lastSlide = cur;
+  stage.offsetWidth;
+  requestAnimationFrame(() => stage.classList.remove("no-anim"));
+  addEventListener("hashchange", () => { const [i, s] = fromHash(); go(i, s); });
+})();
+</script>
+</body>
+</html>

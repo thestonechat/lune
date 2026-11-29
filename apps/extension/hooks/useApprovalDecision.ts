@@ -1,5 +1,7 @@
 import type { Approval, ApprovalStatus } from '@lune/core/contracts';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useCallback } from 'react';
+import { api } from '@/lib/api/client';
 import { send } from '@/lib/messaging';
 import { approvalKeys, serverDomains } from '@/lib/queries';
 import type { OwnerProof } from '@/lib/vault/vault';
@@ -42,4 +44,17 @@ export function useDecideApproval(approvalId: string) {
     onSettled,
   });
   return { approve, reject };
+}
+
+/** A review closed without signing: withdraw its approval so it doesn't wait on Home ("Needs your OK"). */
+export function useWithdrawApproval() {
+  const client = useQueryClient();
+  return useCallback(
+    (approvalId: string) =>
+      void api
+        .rejectApproval(approvalId)
+        .catch(() => undefined)
+        .then(() => client.invalidateQueries({ queryKey: approvalKeys.all })),
+    [client],
+  );
 }

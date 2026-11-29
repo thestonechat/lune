@@ -8,7 +8,7 @@ export function PortfolioWidget({ portfolio: p }: { portfolio: Portfolio }) {
     <Card>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
         <span className="font-display text-[36px] leading-none tracking-[-0.01em] tabular-nums">{formatUsd(p.totalUsd)}</span>
-        {p.change24hPct !== null && <Pill tone={p.change24hPct >= 0 ? "ok" : "danger"}>{formatPct(p.change24hPct)} today</Pill>}
+        {p.change24hPct !== null && <Pill tone={Math.round(p.change24hPct * 10) >= 0 ? "ok" : "danger"}>{formatPct(p.change24hPct)} today</Pill>}
       </div>
       <ul className="mt-3 divide-y divide-line border-t border-line">
         {p.holdings.map((h, i) => (

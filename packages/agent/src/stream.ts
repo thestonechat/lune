@@ -40,7 +40,7 @@ export async function* tailEvents(conversationId: string, after: number, signal:
       }
       if (Date.now() - quietSince > RESCUE_AFTER_MS) {
         quietSince = Date.now();
-        void driveConversation(conversationId, deps).catch(() => undefined);
+        void driveConversation(conversationId, deps).catch((error: unknown) => console.error("agent run could not be rescued", error));
       }
       await watch.next(active ? ACTIVE_POLL_MS : IDLE_POLL_MS, signal);
     }

@@ -13,7 +13,9 @@ import { useRouter } from '../../router';
 
 function Change({ usd, pct }: { usd: number | null; pct: number | null }) {
   if (pct === null) return null;
-  const up = pct >= 0;
+  // A flat day (rounds to 0.0%) is neither up nor down: no color, no arrow, no "−<$0.01".
+  if (Math.round(pct * 10) === 0) return <p className="mt-2 text-[13px] text-muted tabular">{formatPct(pct)} today</p>;
+  const up = pct > 0;
   const Icon = up ? TrendingUp : TrendingDown;
   return (
     <p className={cn('mt-2 flex flex-wrap items-center gap-x-1.5 text-[13px] font-medium tabular', up ? 'text-ok' : 'text-danger')}>

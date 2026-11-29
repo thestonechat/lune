@@ -11,9 +11,15 @@ export type AmountUnit = "token" | "usd";
 const USD_DECIMALS = 2;
 const MAX_WHOLE_DIGITS = 12;
 
-/** Normalizes typed or pasted text into a decimal string with at most `decimals` places ("007" → "7", "." → "0."). */
+/**
+ * Normalizes typed or pasted text into a decimal string with at most `decimals` places ("007" → "7", "." → "0.").
+ * Commas are thousands separators ("1,234" from `groupEntry`), except one just typed at the end with no dot yet: that is
+ * a comma-locale keyboard's decimal key, so "1," → "1." and "1,5" typed key by key reads 1.5, not 15.
+ */
 export function cleanAmount(text: string, decimals: number): string {
-  const kept = text.replace(/,/g, "").replace(/[^\d.]/g, "");
+  const typed = text.trimEnd();
+  const decimalComma = typed.endsWith(",") && !typed.includes(".");
+  const kept = (decimalComma ? `${typed.slice(0, -1)}.` : typed).replace(/,/g, "").replace(/[^\d.]/g, "");
   const dot = kept.indexOf(".");
   const whole = (dot === -1 ? kept : kept.slice(0, dot)).replace(/^0+(?=\d)/, "").slice(0, MAX_WHOLE_DIGITS);
   if (dot === -1 || decimals === 0) return whole;

@@ -1,6 +1,6 @@
 import { ADDRESS_MARK, OTHER_ADDRESS_MARK, type SuggestNameRequest } from '@lune/core/contracts';
 import type { SolanaAddress } from '@lune/core/types';
-import { findAddresses, maskAddresses } from '@/lib/address';
+import { findAddresses } from '@/lib/address';
 import type { PageInfo } from './store';
 
 /** A Solana address found in the page, with its own range (a Save button sits next to it). */
@@ -55,6 +55,11 @@ const AUTHOR = [
   '[class*="name" i]',
 ].join(',');
 const AUTHOR_DEPTH = 6;
+/**
+ * Nothing this long made of letters and digits is a name: addresses of any chain, private keys, signatures, hashes,
+ * tokens (base58, hex, base62). None of it leaves the browser.
+ */
+const OPAQUE_RUN = /[0-9A-Za-z]{24,}/g;
 
 /** Rendered text (line breaks between blocks); only for the one block that is sent. */
 const textOf = (element: Element) => (element instanceof HTMLElement ? element.innerText : (element.textContent ?? ''));
@@ -89,15 +94,15 @@ function authorBefore(start: Node, from: Element): string | null {
 
 /**
  * The text around one address for the name suggestion: its message / row / paragraph (window capped near 1 KB), the
- * nearest author and the page title. The address itself becomes ADDRESS_MARK and every other one OTHER_ADDRESS_MARK,
- * so no address ever leaves the browser this way.
+ * nearest author and the page title. The address itself becomes ADDRESS_MARK and every other address or key-like run
+ * (OPAQUE_RUN) OTHER_ADDRESS_MARK, so no address, key or signature ever leaves the browser this way.
  */
 export function nameContextOf({ address, range }: PageAddress, page: PageInfo): SuggestNameRequest | null {
   const start = range.startContainer;
   const element = start instanceof Element ? start : start.parentElement;
   if (!element?.isConnected) return null;
   // Titles (tweets, explorers) and authors can hold addresses too: everything sent is masked, before any cut.
-  const mask = (value: string) => maskAddresses(value.replaceAll(address, ADDRESS_MARK), OTHER_ADDRESS_MARK);
+  const mask = (value: string) => value.replaceAll(address, ADDRESS_MARK).replace(OPAQUE_RUN, OTHER_ADDRESS_MARK);
   const text = mask(tidy(textOf(blockAround(element, address))));
   const at = text.indexOf(ADDRESS_MARK);
   const author = authorBefore(start, element);

@@ -90,14 +90,17 @@ const done: Partial<Record<Approval["payload"]["kind"], string>> = {
   add_signer: "Device added",
 };
 
-const back = (
-  <ButtonLink href="/" size="lg" block>
-    Back to Lune
-  </ButtonLink>
-);
 
-/** `celebrate`: the request was live on this screen (pending or signing), so reaching `executed` is a moment. */
-export function ApprovalOutcome({ approval, celebrate = false }: { approval: Approval; celebrate?: boolean }) {
+/**
+ * `celebrate`: the request was live on this screen (pending or signing), so reaching `executed` is a moment.
+ * `backTo`: where "Back to Lune" goes (the chat, when the request came from there).
+ */
+export function ApprovalOutcome({ approval, celebrate = false, backTo = "/" }: { approval: Approval; celebrate?: boolean; backTo?: string }) {
+  const back = (
+    <ButtonLink href={backTo} size="lg" block>
+      Back to Lune
+    </ButtonLink>
+  );
   const amount = approvalAmount(approval);
   const what = `${approvalTitle(approval, useBaseMint())}${amount ? ` · ${formatMoney(amount)}` : ""}`;
   const movesMoney = !!approval.simulation;

@@ -38,10 +38,31 @@ import {
 import { asSolanaAddress, type SolanaAddress, type SolanaSignature } from "../types";
 import { toAddress, type ChainContext } from "./context";
 import { simulate, type SimulationResult } from "./simulate";
-import { buildTransaction, sendTransaction, type TxOutcome } from "./tx";
+import { buildTransaction, sendTransaction, type SendOptions, type TxOutcome } from "./tx";
 
-/** Swig counts limit windows in slots. */
-export const SLOT_MS = 400;
+/**
+ * Swig counts limit windows in slots. This is the slot length a period in seconds is turned into slots with (`toSlots`):
+ * devnet's measured pace (Nov 2026), so a "daily" allowance really lasts about a day there (mainnet runs near 400 ms).
+ * A cluster does not keep to it exactly, so nothing that names a time of day may rely on it: see `slotMs`.
+ */
+export const SLOT_MS = 240;
+
+const MEASURED_FOR_MS = 600_000;
+let measured: { ms: number; until: number } | null = null;
+
+/**
+ * How long a slot takes right now, measured over the cluster's last hour (and kept for ten minutes). Devnet ran at
+ * 240 ms in November 2026, not the nominal 400. The nominal length when the cluster does not say.
+ */
+export async function slotMs(ctx: ChainContext): Promise<number> {
+  if (measured && measured.until > Date.now()) return measured.ms;
+  const samples = await ctx.connection.getRecentPerformanceSamples(60).catch(() => []);
+  const seconds = samples.reduce((sum, sample) => sum + sample.samplePeriodSecs, 0);
+  const slots = samples.reduce((sum, sample) => sum + sample.numSlots, 0);
+  if (slots === 0) return SLOT_MS;
+  measured = { ms: (seconds * 1000) / slots, until: Date.now() + MEASURED_FOR_MS };
+  return measured.ms;
+}
 
 /** An owner key, written the way `wallet_signers.public_key` stores it. */
 export type OwnerKey =
@@ -167,15 +188,20 @@ export async function canSell(ctx: ChainContext, account: SolanaAddress, aiKey: 
 
 export type Allowance = {
   perPeriod: bigint;
+  /** The period the owner asked for: the window's slots at their nominal length. How long it really lasts is the cluster's doing. */
   periodSeconds: number;
   remaining: bigint;
-  /** When the current window ends; null when nothing has been spent in it. */
+  /**
+   * When the current window ends, by the cluster's measured pace; null when nothing has been spent in it. Windows
+   * sit on a fixed grid of slots (every multiple of the window's length), the same for every wallet: not at
+   * midnight, and not counted from when the allowance was set or first used.
+   */
   resetsAt: Date | null;
 };
 
 /** What the AI key may still spend, read from the chain. null = the owner has not granted an allowance for this token. */
 export async function getAllowance(ctx: ChainContext, account: SolanaAddress, aiKey: SolanaAddress, mint: SolanaAddress): Promise<Allowance | null> {
-  const [{ swig }, slot] = await Promise.all([loadAccount(ctx, account), ctx.connection.getSlot()]);
+  const [{ swig }, slot, msPerSlot] = await Promise.all([loadAccount(ctx, account), ctx.connection.getSlot(), slotMs(ctx)]);
   const role = swig.findRolesByEd25519SignerPk(new PublicKey(aiKey))[0];
   const limit = role && readLimits(role).find((entry) => entry.mint.equals(new PublicKey(mint)));
   if (!limit) return null;
@@ -187,7 +213,7 @@ export async function getAllowance(ctx: ChainContext, account: SolanaAddress, ai
     perPeriod: limit.recurringAmount,
     periodSeconds: (Number(limit.window) * SLOT_MS) / 1000,
     remaining: windowOpen ? limit.currentAmount : limit.recurringAmount,
-    resetsAt: windowOpen ? new Date(Date.now() + (Number(slotsLeft) + 1) * SLOT_MS) : null,
+    resetsAt: windowOpen ? new Date(Date.now() + (Number(slotsLeft) + 1) * msPerSlot) : null,
   };
 }
 
@@ -252,21 +278,21 @@ export const simulateSwap = (ctx: ChainContext, account: SolanaAddress, signer: 
   simulateAs(ctx, account, signer, (vault) => swapInstructions(ctx, vault, swap));
 
 /** The AI key signing on its own. `skipPreflight` sends even what simulation says will be refused, so the refusal lands on-chain (`failed`, with a signature). */
-type AsAi = { account: SolanaAddress; aiKey: Keypair; skipPreflight?: boolean };
+type AsAi = { account: SolanaAddress; aiKey: Keypair } & SendOptions;
 
-async function sendAsAi(ctx: ChainContext, { account, aiKey, skipPreflight }: AsAi, build: Build): Promise<TxOutcome> {
+async function sendAsAi(ctx: ChainContext, { account, aiKey, ...options }: AsAi, build: Build): Promise<TxOutcome> {
   const { tx } = await authorizedBy(ctx, account, toAddress(aiKey.publicKey), build);
   tx.sign([ctx.feePayer, aiKey]);
-  return sendTransaction(ctx, tx, { skipPreflight });
+  return sendTransaction(ctx, tx, options);
 }
 
 /**
  * Sends a transfer signed by the AI key alone. The program decides: inside the allowance it confirms, over it it is refused.
  * The chain accepts any recipient — check that it is a saved contact BEFORE calling this.
  */
-export const transferToken = (ctx: ChainContext, { account, aiKey, skipPreflight, ...transfer }: Transfer & AsAi) =>
-  sendAsAi(ctx, { account, aiKey, skipPreflight }, (vault) => transferInstructions(ctx, vault, transfer));
+export const transferToken = (ctx: ChainContext, { account, aiKey, skipPreflight, beforeSend, ...transfer }: Transfer & AsAi) =>
+  sendAsAi(ctx, { account, aiKey, skipPreflight, beforeSend }, (vault) => transferInstructions(ctx, vault, transfer));
 
 /** Sends a swap signed by the AI key alone: selling the dollar token counts against its allowance like any other spending; another token it can sell only if its role names it. */
-export const swapTokens = (ctx: ChainContext, { account, aiKey, skipPreflight, ...swap }: Swap & AsAi) =>
-  sendAsAi(ctx, { account, aiKey, skipPreflight }, (vault) => swapInstructions(ctx, vault, swap));
+export const swapTokens = (ctx: ChainContext, { account, aiKey, skipPreflight, beforeSend, ...swap }: Swap & AsAi) =>
+  sendAsAi(ctx, { account, aiKey, skipPreflight, beforeSend }, (vault) => swapInstructions(ctx, vault, swap));

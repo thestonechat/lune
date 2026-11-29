@@ -1,6 +1,6 @@
-import { Composer, useVoiceMessages, VoiceBubble } from '@lune/ui/chat';
+import { Composer, useVoiceMessages, VoiceBubble, type VoiceTransport } from '@lune/ui/chat';
 import { AnimatePresence } from 'motion/react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { browser } from 'wxt/browser';
 import { Button } from '@/components/ui/Button';
 import { Callout } from '@/components/ui/Callout';
@@ -37,8 +37,24 @@ export function ChatPanel({ chat, context, onDismissContext }: ChatPanelProps) {
   const input = useRef<HTMLTextAreaElement>(null);
   const [draft, setDraft] = useState('');
   const [micBlocked, setMicBlocked] = useState(false);
-  const { blocks, timeline, status, error, send, stop } = chat;
-  const voices = useVoiceMessages(timeline.items, chat.voice);
+  const { blocks, timeline, status, error, sending, send, stop, voice } = chat;
+  // A voice message takes the selection attached when it is sent (after transcribing), like a typed one.
+  const attached = useRef({ context, onDismissContext });
+  useLayoutEffect(() => {
+    attached.current = { context, onDismissContext };
+  });
+  const transport = useMemo<VoiceTransport>(
+    () => ({
+      transcribe: voice.transcribe,
+      send: (text, recording) => {
+        const { context: current, onDismissContext: dismiss } = attached.current;
+        if (current) dismiss();
+        return voice.send(text, recording, current ?? undefined);
+      },
+    }),
+    [voice],
+  );
+  const voices = useVoiceMessages(timeline.items, transport);
   const running = status === 'running';
   const onMicBlocked = useCallback(() => setMicBlocked(true), []);
 
@@ -75,7 +91,7 @@ export function ChatPanel({ chat, context, onDismissContext }: ChatPanelProps) {
       {blocks.length || pending.length ? (
         <MessageList blocks={blocks} running={running} pending={pending} />
       ) : (
-        <ChatWelcome suggestions={context ? SELECTION_SUGGESTIONS : STARTER_SUGGESTIONS} onPick={submit} />
+        <ChatWelcome suggestions={context ? SELECTION_SUGGESTIONS : STARTER_SUGGESTIONS} onPick={submit} disabled={sending} />
       )}
       <div className="mx-auto grid w-full max-w-[560px] shrink-0 gap-2 px-3 pt-1 pb-3">
         {error && (
@@ -83,7 +99,7 @@ export function ChatPanel({ chat, context, onDismissContext }: ChatPanelProps) {
             {error}
           </Callout>
         )}
-        {context && blocks.length > 0 && !running && <Suggestions items={SELECTION_SUGGESTIONS} onPick={submit} />}
+        {context && blocks.length > 0 && !running && <Suggestions items={SELECTION_SUGGESTIONS} onPick={submit} disabled={sending} />}
         <AnimatePresence initial={false}>{context && <ContextChip key="context" context={context} onDismiss={onDismissContext} />}</AnimatePresence>
         {micBlocked && (
           <Callout title="Let Lune hear you">

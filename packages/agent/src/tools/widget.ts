@@ -6,7 +6,7 @@ import { z } from "zod";
 import { getNews, sourceOf } from "../data/news";
 import { getPriceHistory, getTokenInfo, summarize } from "../data/market";
 import { percent, usd } from "../format";
-import { priceRangeSchema, type Widget } from "../widgets";
+import { priceRangeSchema, type Widget, widgetSchema } from "../widgets";
 import { tokenInput, tokenLabel, tokenNotes } from "./market";
 import { defineTool, type ToolContext } from "./registry";
 
@@ -16,7 +16,8 @@ const requestSchema = z.discriminatedUnion("type", [
   z.object({ type: z.literal("price_chart"), token: tokenInput, range: priceRangeSchema.default("24h") }),
   z.object({ type: z.literal("token"), token: tokenInput }),
   z.object({ type: z.literal("news"), topic: z.string().min(2).optional() }),
-  z.object({ type: z.literal("sources"), sources: z.array(z.object({ title: z.string().min(1), url: z.url() })).min(1).max(6) }),
+  // Web pages only: a `mailto:` or `javascript:` link has no host, and the source built from it would not read back from the event log.
+  z.object({ type: z.literal("sources"), sources: z.array(z.object({ title: z.string().min(1), url: z.url({ protocol: /^https?$/ }) })).min(1).max(6) }),
   z.object({ type: z.literal("portfolio") }),
   z.object({ type: z.literal("allowance") }),
 ]);
@@ -156,7 +157,10 @@ export const sendWidgetTool = defineTool({
   label: (request) => `${labels(request)[0]}…`,
   async execute(request, context) {
     const { widget, shown } = await build(request, context);
-    context.show(widget);
+    // What goes into the chat has to read back from the event log: one event that does not would keep the conversation from opening.
+    const readable = widgetSchema.safeParse(widget);
+    if (!readable.success) throw new Error("The data for this widget is not valid, so it was not shown. Go on without it.");
+    context.show(readable.data);
     return { content: `The user now sees this widget — ${shown}. Don't repeat its contents in text.`, summary: labels(request)[1] };
   },
 });
