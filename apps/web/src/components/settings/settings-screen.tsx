@@ -6,6 +6,7 @@ import { SectionTitle } from "@/components/ui/card";
 import { ListGroup, ListRow } from "@/components/ui/list";
 import { Wordmark } from "@/components/ui/lune-mark";
 import { ScreenHeader } from "@/components/ui/screen";
+import { tapViewportDebug } from "@/components/shell/viewport-debug";
 import { DevicesSection } from "./devices-section";
 import { SignOutRow } from "./sign-out-row";
 import { ThemeSwitch } from "./theme-switch";
@@ -26,7 +27,7 @@ export function SettingsScreen() {
         <section>
           <SectionTitle>About</SectionTitle>
           <ListGroup>
-            <ListRow title="Version" trailing={<span className="font-mono text-[14px] text-muted">{VERSION}</span>} />
+            <ListRow title="Version" onClick={tapViewportDebug} trailing={<span className="font-mono text-[14px] text-muted">{VERSION}</span>} />
           </ListGroup>
         </section>
         <SignOutRow />

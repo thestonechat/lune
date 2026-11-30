@@ -11,7 +11,8 @@ import { type RefObject, useEffect } from "react";
 /** A mouse or trackpad: autofocus helps there, while on a phone it only parks focus in a field nobody tapped. */
 export const isFinePointer = () => typeof window !== "undefined" && window.matchMedia("(pointer: fine)").matches;
 
-const isTextField = (el: Element | null): el is HTMLElement =>
+/** A field that brings up the software keyboard. */
+export const isTextField = (el: Element | null): el is HTMLElement =>
   el instanceof HTMLTextAreaElement || (el instanceof HTMLInputElement && !["button", "checkbox", "radio", "range", "submit", "reset", "file", "color"].includes(el.type)) || (el instanceof HTMLElement && el.isContentEditable);
 
 /** Blurs the focused text field, if any (the keyboard goes down). */

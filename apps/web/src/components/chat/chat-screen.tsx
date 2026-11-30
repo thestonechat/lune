@@ -10,7 +10,7 @@ import { cn } from "@/components/ui/cn";
 import { AutoAsk } from "./auto-ask";
 import { MessageList } from "./message-list";
 import { Unreachable } from "./unreachable";
-import { useKeyboardViewport } from "./use-keyboard-viewport";
+import { useKeyboard } from "@/components/shell/keyboard";
 
 const PLACEHOLDER = { idle: "Ask Lune anything", running: "Add to this…" };
 
@@ -22,7 +22,7 @@ const PLACEHOLDER = { idle: "Ask Lune anything", running: "Add to this…" };
 export function ChatScreen() {
   const { timeline, busy, connection, send, stop, voice, retry } = useAgentChat();
   const voices = useVoiceMessages(timeline.items, voice);
-  const keyboard = useKeyboardViewport();
+  const keyboard = useKeyboard();
   const draft = useChatStore((s) => s.draft);
   const setDraft = useChatStore((s) => s.setDraft);
   const input = useRef<HTMLTextAreaElement>(null);
